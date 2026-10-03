@@ -1,0 +1,40 @@
+import {chromium,webkit} from 'playwright';
+import {spawn} from 'node:child_process';
+import {once} from 'node:events';
+import {mkdtemp,rm} from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import net from 'node:net';
+import assert from 'node:assert/strict';
+const dir=await mkdtemp(path.join(os.tmpdir(),'athens-browser-sync-'));
+const probe=net.createServer();probe.listen(0,'127.0.0.1');await once(probe,'listening');const port=probe.address().port;await new Promise(resolve=>probe.close(resolve));
+const server=spawn(process.execPath,['server.js'],{env:{...process.env,PORT:String(port),ATHENS_WORKSPACE_FILE:path.join(dir,'workspace.json')},stdio:['ignore','pipe','inherit']});
+let brave,safari;
+try{
+ await once(server.stdout,'data');brave=await chromium.launch();safari=await webkit.launch();
+ const a=await brave.newPage(),b=await safari.newPage(),errors=[];
+ for(const p of [a,b]){p.on('pageerror',e=>errors.push(e.message));await p.route('**/api/logseq-import',r=>r.fulfill({status:404}));}
+ const initial={version:1,pages:[{id:'today',title:new Date().toLocaleDateString('en-US',{month:'long',day:'numeric',year:'numeric'}),daily:true,blocks:[{id:'entry',text:'Original note',depth:0}]}]};
+ await a.addInitScript(data=>{if(!localStorage.getItem('athens.local.v1'))localStorage.setItem('athens.local.v1',JSON.stringify(data));},initial);
+ await a.goto(`http://localhost:${port}`);await a.locator('[data-edit="entry"]').waitFor();
+ await b.addInitScript(data=>{if(!localStorage.getItem('athens.local.v1'))localStorage.setItem('athens.local.v1',JSON.stringify(data));},{version:1,pages:[{...initial.pages[0],id:'safari-old',blocks:[{id:'safari-block',text:'Previously separate Safari note',depth:0}]}]});
+ await b.goto(`http://localhost:${port}`);await b.locator('[data-edit="entry"]').waitFor();
+ await a.waitForFunction(()=>JSON.parse(localStorage.getItem('athens.local.v1')).pages.some(p=>p.title.endsWith(' (recovered copy)')&&p.blocks[0].text==='Previously separate Safari note'));
+ await a.locator('[data-edit="entry"]').click();await a.keyboard.press('End');await a.keyboard.type(' from Brave');
+ const editor=await a.locator('[data-rich-editor]').elementHandle();const caret=await editor.evaluate(el=>el.athensEditor.state.selection.from);
+ await b.waitForFunction(()=>document.querySelector('[data-edit="entry"]')?.textContent.includes('from Brave'));
+ assert.equal(await editor.evaluate(el=>el.isConnected),true,'Own upload keeps the editor mounted');assert.equal(await editor.evaluate(el=>el.athensEditor.state.selection.from),caret);
+ await b.locator('[data-edit="entry"]').click();await b.keyboard.press('End');await b.keyboard.type(' and Safari');
+ await a.waitForFunction(()=>document.querySelector('[data-edit="entry"]')?.textContent.includes('and Safari'));
+ assert.equal(await a.locator('[data-rich-editor]').evaluate(el=>el===document.activeElement),true,'Incoming updates retain editor focus');
+ let uploads=0;a.on('request',r=>{if(r.url().endsWith('/api/workspace')&&r.method()==='POST')uploads++;});
+ await a.keyboard.type(' continuous-writing-'.repeat(7),{delay:100});
+ const serverState=await (await fetch(`http://localhost:${port}/api/workspace`,{headers:{'X-Athens-Workspace':'1'}})).json();
+ assert.match(serverState.data.pages.find(p=>p.id==='today').blocks[0].text,/continuous-writing-/,'Long typing uploads before leaving the editor');
+ assert.ok(uploads<=3,`Typing batches uploads (${uploads})`);
+ const finalText=await a.locator('[data-rich-editor]').innerText();
+ await b.waitForFunction(text=>document.querySelector('[data-edit="entry"]')?.textContent===text,finalText);
+ const fresh=await brave.newPage();await fresh.route('**/api/logseq-import',r=>r.fulfill({status:404}));await fresh.goto(`http://localhost:${port}`);await fresh.locator('[data-edit="entry"]').waitFor();assert.equal(await fresh.evaluate(()=>JSON.parse(localStorage.getItem('athens.local.v1')).pages.length),2);
+ await a.reload();await a.waitForFunction(()=>document.querySelector('[data-edit="entry"]')?.textContent.includes('and Safari'));
+ assert.deepEqual(errors,[]);console.log('Cross-engine sync passed: Chromium → WebKit → Chromium, automatic focused-editor sync, caret preservation, bounded continuous-typing uploads, legacy migration, fresh browser, persistence after reload.');
+}finally{await brave?.close();await safari?.close();server.kill();await once(server,'exit');await rm(dir,{recursive:true,force:true});}

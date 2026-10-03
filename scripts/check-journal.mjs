@@ -1,0 +1,50 @@
+import {chromium} from 'playwright';
+import {spawn} from 'node:child_process';
+import {once} from 'node:events';
+import net from 'node:net';
+import assert from 'node:assert/strict';
+import {dailyTitle} from '../model.js';
+const probe=net.createServer();probe.listen(0,'127.0.0.1');await once(probe,'listening');const port=probe.address().port;await new Promise(resolve=>probe.close(resolve));
+const server=spawn(process.execPath,['server.js'],{env:{...process.env,PORT:String(port),ATHENS_WORKSPACE_FILE:`.local/test-workspaces/${process.pid}-${port}.json`},stdio:['ignore','pipe','inherit']});
+let browser;
+try{
+ await once(server.stdout,'data');browser=await chromium.launch();
+ const page=await browser.newPage({viewport:{width:1400,height:800}}),errors=[];
+ page.on('pageerror',e=>errors.push(e.message));
+ await page.route('**/api/logseq-import',route=>route.fulfill({status:404,body:''}));
+ const pages=Array.from({length:24},(_,i)=>{const date=new Date();date.setDate(date.getDate()-i*2);return {id:`day-${i}`,title:dailyTitle(date),daily:true,blocks:[{id:`block-${i}`,text:`Entry ${i}`,depth:0}]};});
+ await page.addInitScript(data=>localStorage.setItem('athens.local.v1',JSON.stringify(data)),{version:1,pages:[...pages].reverse()});
+ await page.goto(`http://localhost:${port}`);
+ const docs=page.locator('.journal-feed>.document'),main=page.locator('.main-scroll');
+ await docs.first().waitFor();assert.equal(await docs.count(),7);
+ assert.equal(await docs.first().getAttribute('data-document'),'day-0');
+ await main.evaluate(el=>el.scrollTop=el.scrollHeight);
+ await page.waitForFunction(()=>document.querySelectorAll('.journal-feed>.document').length===14);
+ assert.equal(await docs.last().getAttribute('data-document'),'day-13');
+ // Appending leaves the editor and its draft connected, even when the user scrolls away.
+ await page.locator('[data-edit="block-8"]').click();
+ await page.keyboard.press('End');await page.keyboard.type(' edited');
+ const editor=await page.locator('[data-rich-editor]').elementHandle();
+ await main.evaluate(el=>el.scrollTop=el.scrollHeight);
+ await page.waitForFunction(()=>document.querySelectorAll('.journal-feed>.document').length===21);
+ assert.equal(await editor.evaluate(el=>el.isConnected),true);
+ await page.keyboard.press('Enter');await page.keyboard.type('Second block');await page.keyboard.press('Escape');
+ assert.equal(await docs.count(),21,'Structural edits retain the loaded feed');
+ assert.equal(await page.locator('.breadcrumbs').innerText().then(s=>s.includes('Daily notes')),true);
+ await page.waitForFunction(()=>JSON.parse(localStorage.getItem('athens.local.v1')).pages.find(p=>p.id==='day-8').blocks.some(b=>b.text.includes('Second block')));
+ await main.evaluate(el=>el.scrollTop=el.scrollHeight);
+ await page.waitForFunction(()=>document.querySelectorAll('.journal-feed>.document').length===24);
+ assert.equal(await page.locator('[data-load-journals]').count(),0);
+ assert.equal(await docs.last().getAttribute('data-document'),'day-23');
+ // Every day's options must point to its own popover.
+ await page.locator('[data-page-options="day-23"]').click();
+ assert.equal(await page.locator('.page-options-menu:popover-open [data-pin-page]').getAttribute('data-pin-page'),'day-23');
+ await page.keyboard.press('Escape');
+ await page.locator('[data-view="all"]').click();assert.equal(await page.locator('.journal-feed').count(),0);
+ await page.locator('[data-view="daily"]').click();assert.equal(await docs.count(),7);
+ assert.equal(await main.evaluate(el=>el.scrollTop),0);
+ await page.setViewportSize({width:600,height:800});
+ assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
+ assert.deepEqual(errors,[]);
+ console.log('Journal browser checks passed: chronological batches, gaps, end state, editing during append, structural edits, page menus, navigation, mobile.');
+}finally{await browser?.close();server.kill();}
