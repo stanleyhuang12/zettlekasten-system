@@ -41,12 +41,18 @@ export function mountSelection(app,api) {
     const next=p.blocks[Math.min(first,p.blocks.length-1)];
     clear();api.save();api.render();api.focus(next.id,p.id,pane);
   }
+  const focusRow=row=>{const target=row?.querySelector('[data-edit]')||row;if(target){if(!target.hasAttribute('tabindex'))target.tabIndex=-1;target.focus({preventScroll:true});}};
+  function codeHandle(target){
+    const row=target.closest('[data-block]');
+    if(!row?.querySelector('[data-inline-learning]'))return null;
+    return target.closest('[data-bullet]')||(target.closest('.inline-learn-header')&&!target.closest('button,select,input'))?row:null;
+  }
   // Let the browser highlight text normally until the drag crosses a block boundary.
   app.addEventListener('pointerdown',e=>{
     suppressClick=false;
     if(e.button!==0)return;
     const text=e.target.closest('[data-edit]');
-    clear();
+    if(!(e.shiftKey&&codeHandle(e.target)))clear();
     gesture=text?{first:text.closest('[data-block]'),x:e.clientX,y:e.clientY,dragging:false}:null;
   },true);
   document.addEventListener('pointermove',e=>{
@@ -59,13 +65,15 @@ export function mountSelection(app,api) {
     e.preventDefault();selectRange(gesture.first,row);
   },{passive:false});
   document.addEventListener('pointerup',()=>{
-    if(gesture?.dragging){suppressClick=true;endpoint?.querySelector('[data-edit]').focus({preventScroll:true});window.getSelection()?.removeAllRanges();}
+    if(gesture?.dragging){suppressClick=true;focusRow(endpoint);window.getSelection()?.removeAllRanges();}
     gesture=null;
   },true);
   document.addEventListener('pointercancel',()=>{gesture=null;});
   app.addEventListener('dragstart',e=>{if(gesture)e.preventDefault();});
   app.addEventListener('click',e=>{
     if(suppressClick){e.preventDefault();e.stopImmediatePropagation();suppressClick=false;return;}
+    const codeRow=codeHandle(e.target);
+    if(codeRow){e.preventDefault();e.stopImmediatePropagation();document.activeElement?.blur();selectRange(e.shiftKey&&anchor?anchor:codeRow,codeRow);focusRow(codeRow);return;}
     // Preserve the highlighted text when entering rich editing.
     const native=window.getSelection();
     if(native&&!native.isCollapsed&&e.target.closest('.blocks')){
@@ -80,13 +88,13 @@ export function mountSelection(app,api) {
     clear();
   },true);
   document.addEventListener('keydown',e=>{
-    if(e.isComposing||e.target.closest('input,[role="dialog"]'))return;
+    if(e.isComposing||e.target.closest('input,textarea,[role="dialog"],[data-inline-learning]'))return;
     const input=e.target.closest('[data-rich-editor]');
     if(e.shiftKey&&['ArrowUp','ArrowDown'].includes(e.key)&&!e.altKey&&!e.metaKey&&!e.ctrlKey){
       const row=e.target.closest('[data-block]');if(!row)return;
       if(input){const {selection,doc}=input.athensEditor.state;if(!selection.empty||(e.key==='ArrowUp'?selection.from>1:selection.to<doc.content.size-1))return;}
       const visible=[...row.closest('.blocks').querySelectorAll('[data-block]')],at=visible.indexOf(endpoint||row),next=visible[at+(e.key==='ArrowUp'?-1:1)];
-      if(next){e.preventDefault();e.stopImmediatePropagation();input?.blur();selectRange(anchor||row,next);next.querySelector('[data-edit]').focus({preventScroll:true});}return;
+      if(next){e.preventDefault();e.stopImmediatePropagation();input?.blur();selectRange(anchor||row,next);focusRow(next);}return;
     }
     if(input||!selected.size)return;
     if(e.key==='Escape'){e.preventDefault();clear();}

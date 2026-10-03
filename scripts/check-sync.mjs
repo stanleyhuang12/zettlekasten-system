@@ -15,7 +15,11 @@ try{
  const a=await brave.newPage(),b=await safari.newPage(),errors=[];
  for(const p of [a,b]){p.on('pageerror',e=>errors.push(e.message));await p.route('**/api/logseq-import',r=>r.fulfill({status:404}));}
  const initial={version:1,pages:[{id:'today',title:new Date().toLocaleDateString('en-US',{month:'long',day:'numeric',year:'numeric'}),daily:true,blocks:[{id:'entry',text:'Original note',depth:0}]}]};
- await a.addInitScript(data=>{if(!localStorage.getItem('athens.local.v1'))localStorage.setItem('athens.local.v1',JSON.stringify(data));},initial);
+ await a.addInitScript(data=>{
+  if(!localStorage.getItem('athens.local.v1'))localStorage.setItem('athens.local.v1',JSON.stringify(data));
+  const setItem=Storage.prototype.setItem;
+  Storage.prototype.setItem=function(key,value){if(['athens.before-sync.v1','athens.sync-base.v1'].includes(key))throw new DOMException('Quota exceeded','QuotaExceededError');return setItem.call(this,key,value);};
+ },initial);
  await a.goto(`http://localhost:${port}`);await a.locator('[data-edit="entry"]').waitFor();
  await b.addInitScript(data=>{if(!localStorage.getItem('athens.local.v1'))localStorage.setItem('athens.local.v1',JSON.stringify(data));},{version:1,pages:[{...initial.pages[0],id:'safari-old',blocks:[{id:'safari-block',text:'Previously separate Safari note',depth:0}]}]});
  await b.goto(`http://localhost:${port}`);await b.locator('[data-edit="entry"]').waitFor();
@@ -36,5 +40,30 @@ try{
  await b.waitForFunction(text=>document.querySelector('[data-edit="entry"]')?.textContent===text,finalText);
  const fresh=await brave.newPage();await fresh.route('**/api/logseq-import',r=>r.fulfill({status:404}));await fresh.goto(`http://localhost:${port}`);await fresh.locator('[data-edit="entry"]').waitFor();assert.equal(await fresh.evaluate(()=>JSON.parse(localStorage.getItem('athens.local.v1')).pages.length),2);
  await a.reload();await a.waitForFunction(()=>document.querySelector('[data-edit="entry"]')?.textContent.includes('and Safari'));
- assert.deepEqual(errors,[]);console.log('Cross-engine sync passed: Chromium → WebKit → Chromium, automatic focused-editor sync, caret preservation, bounded continuous-typing uploads, legacy migration, fresh browser, persistence after reload.');
+ // Full browser storage must not prevent first upload, later saves, or disk recovery.
+ const quota=await safari.newPage();await quota.clock.install();quota.on('pageerror',e=>errors.push(e.message));
+ await quota.route('**/api/logseq-import',r=>r.fulfill({status:404}));
+ await quota.addInitScript(()=>{Storage.prototype.setItem=function(){throw new DOMException('Quota exceeded','QuotaExceededError');};});
+ await quota.goto(`http://localhost:${port}`);
+ await quota.locator('[data-edit="entry"]').waitFor();
+ await quota.locator('[data-edit="entry"]').click();await quota.keyboard.press('End');await quota.keyboard.type(' quota-safe');
+ await quota.waitForFunction(()=>document.querySelector('.save-state')?.textContent==='Saved to disk · browser full');
+ const quotaState=await (await fetch(`http://localhost:${port}/api/workspace`,{headers:{'X-Athens-Workspace':'1'}})).json();
+ assert.match(quotaState.data.pages.find(p=>p.id==='today').blocks[0].text,/quota-safe/);
+ await quota.reload();await quota.waitForFunction(()=>document.querySelector('[data-edit="entry"]')?.textContent.includes('quota-safe'));
+ assert.equal(await quota.locator('.save-state').isVisible(),false,'Successful disk saves stay hidden even with full browser storage');
+ await quota.route('**/api/workspace',r=>r.fulfill({status:503,contentType:'application/json',body:JSON.stringify({error:'Disk unavailable'})}));
+ await quota.locator('[data-edit="entry"]').click();await quota.keyboard.press('End');await quota.keyboard.type(' pending');
+ await quota.waitForFunction(()=>document.querySelector('.save-state')?.textContent==='Not saved — retry');
+ assert.equal(await quota.locator('.save-state').isVisible(),false,'Brief save failures stay hidden');
+ await quota.clock.fastForward(30000);
+ assert.equal(await quota.locator('.save-state').isVisible(),false,'Retries do not reveal the button before the grace period');
+ await quota.clock.fastForward(29000);
+ await quota.waitForFunction(()=>!document.querySelector('.save-state').hidden);
+ assert.equal(await quota.locator('.save-state').isVisible(),true,'Persistent unsaved changes expose retry after one minute');
+ await quota.unroute('**/api/workspace');await quota.locator('.save-state').click();
+ await quota.waitForFunction(()=>document.querySelector('.save-state')?.textContent==='Saved to disk · browser full');
+ assert.equal(await quota.locator('.save-state').isVisible(),false,'Successful retry hides the button');
+ await quota.close();
+ assert.deepEqual(errors,[]);console.log('Cross-engine sync passed: Chromium → WebKit → Chromium, automatic focused-editor sync, caret preservation, bounded continuous-typing uploads, legacy migration, fresh browser, persistence after reload, full browser storage, disk failure and retry.');
 }finally{await brave?.close();await safari?.close();server.kill();await once(server,'exit');await rm(dir,{recursive:true,force:true});}

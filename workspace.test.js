@@ -37,5 +37,7 @@ test('server persists and serializes competing browser updates',async()=>{
   const a=structuredClone(base),b=structuredClone(base);a.pages[0].blocks[0].text='Safari';b.pages[1].blocks[0].text='Brave';
   await Promise.all([post(base,a),post(base,b)]);
   const result=JSON.parse(await readFile(file,'utf8'));assert.deepEqual(result.pages.map(p=>p.blocks[0].text),['Safari','Brave']);
+  const previous=JSON.parse(await readFile(`${file}.previous`,'utf8'));assert.equal(previous.pages.length,2);assert.notDeepEqual(previous,result);
+  const saved=await (await fetch(url,{headers:{'X-Athens-Workspace':'1'}})).json();assert.deepEqual(saved.data,result);
  }finally{await new Promise(resolve=>server.close(resolve));await rm(dir,{recursive:true,force:true});}
 });

@@ -1,7 +1,15 @@
-import {readFile,mkdir,writeFile,rename} from 'node:fs/promises';
+import {readFile,mkdir,writeFile,rename,open} from 'node:fs/promises';
 import path from 'node:path';
 import {validData} from './model.js';
 import {mergeWorkspace} from './workspace-merge.js';
+async function durableReplace(file,body){
+ const handle=await open(`${file}.tmp`,'w',0o600);
+ try{await handle.writeFile(body);await handle.sync();}finally{await handle.close();}
+ await rename(`${file}.tmp`,file);
+ const directory=await open(path.dirname(file),'r');
+ try{await directory.sync();}finally{await directory.close();}
+ if(await readFile(file,'utf8')!==body)throw Error('Disk verification failed');
+}
 export function workspaceHandler(file){
  let queue=Promise.resolve();
  return async(req,res,pathname)=>{
@@ -18,7 +26,8 @@ export function workspaceHandler(file){
     await mkdir(path.dirname(file),{recursive:true});
     // Keep a durable pre-migration snapshot for each browser's initial upload.
     if(input.base===null)await writeFile(`${file}.migration-${crypto.randomUUID()}.json`,JSON.stringify(input.data),{flag:'wx',mode:0o600});
-    await writeFile(`${file}.tmp`,JSON.stringify(next),{mode:0o600});await rename(`${file}.tmp`,file);
+    if(remote)await durableReplace(`${file}.previous`,JSON.stringify(remote));
+    await durableReplace(file,JSON.stringify(next));
    }remote=next;}
    reply(200,{data:remote});
   };

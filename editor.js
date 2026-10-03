@@ -7,7 +7,7 @@ let active=null;
 export function finishEditor(){active?.finish(false);}
 export function activeEditor(){return active;}
 export function mountEditor(el,p,b,api,caret) {
-  if(b.pdfQuote)return;
+  if(b.pdfQuote||b.learning)return;
   if(active?.el===el){active.focus(caret);return;}
   if(el.querySelector('[data-rich-editor]'))return;
   finishEditor();el.replaceChildren();
@@ -40,7 +40,7 @@ export function mountEditor(el,p,b,api,caret) {
   function choose(index){
     const item=items[index];if(!item||!context)return;stopPaperSearch();forceNext=true;
     let end=context.end;if(context.kind==='page'&&editor.state.doc.textBetween(end,Math.min(end+2,editor.state.doc.content.size))===']]')end+=2;
-    if(item.action==='learning'){editor.chain().deleteRange({from:context.start,to:end}).run();close();dismissed=true;save();api.learning?.(p.id);return;}
+    if(item.action==='learning'){editor.chain().deleteRange({from:context.start,to:end}).run();close();dismissed=true;save();api.learning?.(p.id,b.id);return;}
     const chain=editor.chain().focus();
     if(context.kind==='command'&&/^#{1,6} $/.test(item.value))chain.deleteRange({from:context.start,to:end}).setHeading({level:item.value.trim().length}).run();
     else if(context.kind==='command'&&item.value==='> ')chain.deleteRange({from:context.start,to:end}).toggleBlockquote().run();
@@ -151,12 +151,12 @@ export function mountEditor(el,p,b,api,caret) {
       e.preventDefault();api.checkpoint();indent(p.blocks,i,e.shiftKey?-1:1);redraw();return true;
     }
     if(e.key==='Backspace'&&atStart){
-      if(p.blocks[i-1]?.pdfQuote){e.preventDefault();return true;}
+      if(p.blocks[i-1]?.pdfQuote||p.blocks[i-1]?.learning){e.preventDefault();return true;}
       if(editor.isActive('heading')||editor.isActive('blockquote')||editor.isActive('codeBlock')||editor.isActive('listItem'))return false;
       if(b.depth>0){e.preventDefault();api.checkpoint();indent(p.blocks,i,-1);redraw();return true;}
       if(i>0){e.preventDefault();api.checkpoint();const previous=p.blocks[i-1];const size=editor.schema.nodeFromJSON(editor.markdown.parse(previous.text)).content.size-1;previous.text=joinMarkdown(previous.text,b.text);p.blocks.splice(i,1);api.expand(previous.id);redraw(previous.id,size);return true;}
     }
-    if(e.key==='Delete'&&atEnd&&p.blocks[i+1]?.pdfQuote){e.preventDefault();return true;}
+    if(e.key==='Delete'&&atEnd&&(p.blocks[i+1]?.pdfQuote||p.blocks[i+1]?.learning)){e.preventDefault();return true;}
     if(e.key==='Delete'&&atEnd&&p.blocks[i+1]&&p.blocks[i+1].depth===b.depth){
       e.preventDefault();api.checkpoint();b.text=joinMarkdown(b.text,p.blocks[i+1].text);p.blocks.splice(i+1,1);redraw(b.id,from);return true;
     }

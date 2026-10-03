@@ -13,12 +13,16 @@
     "test:browser": "npm run build && node scripts/check-editor.mjs && node scripts/check-shortcuts.mjs && node scripts/check-reader.mjs && node scripts/check-resize.mjs && node scripts/check-panels.mjs && node scripts/check-journal.mjs",
     "test:reader:webkit": "READER_BROWSER=webkit node scripts/check-reader.mjs && node scripts/check-references.mjs",
     "test:sync": "node scripts/check-sync.mjs",
-    "test:learning": "npm run build && node scripts/check-learning.mjs"
+    "test:learning": "npm run build && node scripts/check-learning.mjs && node scripts/check-learning-python.mjs",
+    "test:learning:webkit": "npm run build && LEARNING_BROWSER=webkit node scripts/check-learning.mjs && LEARNING_BROWSER=webkit node scripts/check-learning-python.mjs"
   },
   "dependencies": {
+    "@codemirror/autocomplete": "^6.20.3",
     "@codemirror/commands": "^6.11.1",
     "@codemirror/lang-javascript": "^6.2.5",
+    "@codemirror/lang-python": "^6.2.1",
     "@codemirror/language": "^6.12.4",
+    "@codemirror/search": "^6.7.2",
     "@codemirror/state": "^6.7.6",
     "@codemirror/view": "^6.43.13",
     "@tiptap/core": "^3.31.4",
@@ -32,7 +36,8 @@
     "@tiptap/starter-kit": "^3.31.4",
     "lowlight": "^3.3.0",
     "marked": "^18.0.14",
-    "pdfjs-dist": "^6.4.299"
+    "pdfjs-dist": "^6.4.299",
+    "pyodide": "314.0.7"
   },
   "devDependencies": {
     "esbuild": "^0.28.2",

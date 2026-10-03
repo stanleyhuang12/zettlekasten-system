@@ -15,6 +15,12 @@ const types = {'.html':'text/html','.css':'text/css','.js':'text/javascript','.s
 http.createServer(async (req,res) => {
   try {
     const pathname = decodeURIComponent(new URL(req.url,'http://localhost').pathname);
+    // Public, fixed runtime assets only. CORS lets the opaque learning sandbox load CPython.
+    if(/^\/runtime\/pyodide\/(?:pyodide\.mjs|pyodide\.asm\.mjs|pyodide\.asm\.wasm|python_stdlib\.zip|pyodide-lock\.json)$/.test(pathname)){
+      const file=path.basename(pathname),body=await readFile(path.join(root,'node_modules/pyodide',file));
+      const contentType=file.endsWith('.mjs')?'text/javascript':file.endsWith('.wasm')?'application/wasm':file.endsWith('.json')?'application/json':'application/zip';
+      res.writeHead(200,{'Content-Type':contentType,'Access-Control-Allow-Origin':'*','Cache-Control':'public, max-age=3600','X-Content-Type-Options':'nosniff'});res.end(body);return;
+    }
     if(await handleLearning(req,res,pathname))return;
     if(await handleWorkspace(req,res,pathname))return;
     if(await handleGitHub(req,res,pathname))return;
@@ -39,7 +45,7 @@ http.createServer(async (req,res) => {
     }
     if(pathname==='/node_modules/marked/lib/marked.esm.js'){const body=await readFile(path.join(root,'node_modules/marked/lib/marked.esm.js'));res.writeHead(200,{'Content-Type':'text/javascript'});res.end(body);return;}
     const target = path.resolve(root, '.' + (pathname === '/' ? '/index.html' : pathname));
-    if (!target.startsWith(root) || !['learning.js','learning.bundle.js','learning-runner.js','learning-model.js','index.html','workspace-merge.js','app.js','shortcuts.js','style.css','model.js','interactions.js','article-reader.js','pdf-reader.js','editor.js','github.js','github-format.js','resize.js','panels.js','panel-drag.js','google-drive.js','tags.js','logseq.js','graph.js','markdown.js','selection.js','clipboard.js','rich.bundle.js'].includes(path.basename(target))) {res.writeHead(404);res.end();return;}
+    if (!target.startsWith(root) || !['learning-context.js','learning-python.js','learning.js','learning.bundle.js','learning-runner.js','learning-model.js','index.html','workspace-merge.js','app.js','shortcuts.js','style.css','model.js','interactions.js','article-reader.js','pdf-reader.js','editor.js','github.js','github-format.js','resize.js','panels.js','panel-drag.js','google-drive.js','tags.js','logseq.js','graph.js','markdown.js','selection.js','clipboard.js','rich.bundle.js'].includes(path.basename(target))) {res.writeHead(404);res.end();return;}
     const body = await readFile(target);
     res.writeHead(200, {'Content-Type':types[path.extname(target)] || 'text/plain','Cache-Control':'no-store'});res.end(body);
   } catch {res.writeHead(404);res.end('Not found');}

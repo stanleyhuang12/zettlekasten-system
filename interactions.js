@@ -15,7 +15,6 @@ export function completionItems(context, pages) {
   const q=context.query.toLowerCase();
   if(context.prefix==='scholar'){const query=context.query.trim();return query?[{label:`Search Google Scholar for “${query}”`,detail:'↗ Google Scholar',value:`[[${query}]]`,url:scholarURL(query)}]:[];}
   if(context.kind==='command') return [
-    {label:'interactive-code-learn', detail:'Open your learning workspace', value:'', action:'learning'},
     {label:'TODO', detail:'Add a task', value:'TODO '},
     {label:'Heading 1', detail:'Large heading', value:'# '},
     {label:'Heading 2', detail:'Medium heading', value:'## '},
@@ -24,6 +23,7 @@ export function completionItems(context, pages) {
     {label:'Code block', detail:'Fenced code', value:'```\n\n```'},
     {label:'Today', detail:'Link to today’s daily note', value:`[[${dailyTitle()}]]`},
     {label:'Current time', detail:'Insert the current time', value:new Date().toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'})},
+    {label:'interactive-code-learn', detail:'Open your learning workspace', value:'', action:'learning'},
   ].filter(i=>i.label.toLowerCase().includes(q));
   const titles=[...new Set(pages.filter(p=>context.prefix!=='person'||p.kind==='person').map(p=>p.title))];
   const items=titles.filter(t=>t.toLowerCase().includes(q)).sort((a,b)=>Number(b.toLowerCase()===q)*2+Number(b.toLowerCase().startsWith(q))-Number(a.toLowerCase()===q)*2-Number(a.toLowerCase().startsWith(q))||a.localeCompare(b)).slice(0,7).map(title=>({label:title,detail:'Page',value:`[[${title}]]`,title}));
