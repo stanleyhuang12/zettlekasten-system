@@ -1,5 +1,5 @@
 import {Marked} from './node_modules/marked/lib/marked.esm.js';
-import {highlightCode} from './rich.bundle.js';
+import {highlightCode,renderMath} from './rich.bundle.js';
 
 export const escapeHTML = value => String(value).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 export function safeURL(href) {
@@ -26,6 +26,16 @@ export function createMarkdown(renderPageLink) {
       return safeURL(href)?`<a class="page-link" href="${escapeHTML(href)}" target="_blank" rel="noopener noreferrer">${escapeHTML(text||'Image')} ↗</a>`:escapeHTML(text);
     }
   },extensions:[{
+    name:'inlineMath',level:'inline',
+    start(src){return src.indexOf('$');},
+    tokenizer(src){
+      if(src[0]!=='$'||src[1]==='$'||src.startsWith('\\$'))return;
+      const m=/^\$([^$\n]+?)\$(?!\$)/.exec(src);
+      if(!m||!m[1].trim())return;
+      return {type:'inlineMath',raw:m[0],formula:m[1]};
+    },
+    renderer(token){return renderMath(token.formula);}
+  },{
     name:'athensAlias',level:'inline',
     start(src){return src.search(/\[[^\]\n]+\]\(\[\[/);},
     tokenizer(src){const m=/^\[([^\]\n]+)\]\(\[\[([^\]\n]+)\]\]\)/.exec(src);if(m)return {type:'athensAlias',raw:m[0],label:m[1],title:m[2]};},
