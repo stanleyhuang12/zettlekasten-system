@@ -33,6 +33,16 @@ await page.locator('[data-bullet="c"]').click();
 assert.equal(await input.evaluate(el=>el.closest('[data-block]').dataset.block),'c');
 assert.equal(await input.evaluate(el=>el===document.activeElement),true);
 await page.keyboard.press('Escape');
+// Bullet handles move complete trees, while text drags still select below.
+const beforeDrag=await state();
+const handle=await page.locator('[data-bullet="a"]').boundingBox();
+const drop=await page.locator('[data-block="c"]').boundingBox();
+await page.mouse.move(handle.x+handle.width/2,handle.y+handle.height/2);
+await page.mouse.down();await page.mouse.move(drop.x+70,drop.y+drop.height-2,{steps:12});
+assert.equal(await page.locator('.block-drop-line').isVisible(),true);
+await page.mouse.up();
+assert.deepEqual((await state()).map(b=>b.id),['c','a','b','d']);
+await page.keyboard.press('Meta+z');assert.deepEqual(await state(),beforeDrag);
 // Copy collapsed descendants, cut, undo, paste with new IDs and exact source Markdown.
 await page.locator('[data-fold="a"]').click();await drag('[data-edit="a"]','[data-edit="c"]');
 let data=await clip('copy',{},'[data-edit="c"]');assert.ok(data['application/x-athens-blocks+json']);assert.match(data['text/plain'],/  - Child\n    second line/);

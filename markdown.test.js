@@ -49,3 +49,9 @@ test('plain Logseq tasks cycle and legacy tasks remain readable and toggleable',
   assert.equal(toggleTask('{{[[TODO]]}} legacy'),'{{[[DONE]]}} legacy');
   assert.equal(toggleTask('DOING work'),'DONE work');
 });
+
+test('inline LaTeX renders while code and escaped dollar signs stay literal',()=>{
+ for(const source of ['$m$','$ m $',String.raw`$\frac{a_1}{b}$`])assert.match(render(source),/class="katex"/);
+ for(const source of ['`$m$`','```\n$m$\n```',String.raw`\$m\$`,'$ $'])assert.doesNotMatch(render(source),/class="katex"/);
+ assert.doesNotThrow(()=>render(String.raw`$\unknowncommand$`));
+});

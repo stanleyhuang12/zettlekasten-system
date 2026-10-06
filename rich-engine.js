@@ -1,4 +1,4 @@
-import {Editor,markInputRule,markPasteRule,Node} from '@tiptap/core';
+import {Editor,InputRule,markInputRule,markPasteRule,Node} from '@tiptap/core';
 import StarterKit from '@tiptap/starter-kit';
 import Highlight from '@tiptap/extension-highlight';
 import {Markdown} from '@tiptap/markdown';
@@ -8,6 +8,14 @@ import TaskList from '@tiptap/extension-task-list';
 import TaskItem from '@tiptap/extension-task-item';
 import CodeBlockLowlight from '@tiptap/extension-code-block-lowlight';
 import {common,createLowlight} from 'lowlight';
+import katex from 'katex';
+const mathCache=new Map();
+export function renderMath(formula){
+ if(mathCache.has(formula))return mathCache.get(formula);
+ const html=katex.renderToString(formula,{throwOnError:false,strict:'ignore',trust:false});
+ if(mathCache.size>=256)mathCache.delete(mathCache.keys().next().value);
+ mathCache.set(formula,html);return html;
+}
 const lowlight=createLowlight(common);
 // Explicit language fences only; unknown languages remain readable plain text.
 lowlight.highlightAuto=()=>({children:[]});
@@ -47,7 +55,21 @@ const WikiText=Node.create({name:'wikiText',inline:true,group:'inline',atom:true
   parseMarkdown:token=>({type:'text',text:token.raw}),
   renderMarkdown:node=>node.attrs.raw
 });
-export function extensions(){return [StarterKit.configure({codeBlock:false,undoRedo:false,trailingNode:false,underline:false,link:{openOnClick:false,autolink:true,protocols:['https','http','mailto']}}),FencedCode,LogseqHighlight,WikiText,TableKit,Image.configure({allowBase64:false}),TaskList,TaskItem.configure({nested:true}),Markdown.configure({markedOptions:{gfm:true,breaks:true}})];}
+const InlineMath=Node.create({name:'inlineMath',inline:true,group:'inline',atom:true,selectable:true,
+  addAttributes(){return {formula:{default:''}};},
+  parseHTML(){return [{tag:'span[data-inline-math]',getAttrs:el=>({formula:el.getAttribute('data-inline-math')||''})}];},
+  renderHTML({node}){return ['span',{'data-inline-math':node.attrs.formula,class:'math-inline'},node.attrs.formula];},
+  addNodeView(){return ({node,editor,getPos})=>{const dom=document.createElement('span');dom.className='math-inline';dom.contentEditable='false';try{dom.innerHTML=renderMath(node.attrs.formula);}catch{dom.textContent='$'+node.attrs.formula+'$';}dom.dataset.inlineMath=node.attrs.formula;
+    dom.title='Click to edit formula';
+    dom.addEventListener('mousedown',event=>{event.preventDefault();const pos=getPos();if(typeof pos!=='number')return;editor.chain().focus().insertContentAt({from:pos,to:pos+node.nodeSize},{type:'text',text:'$'+node.attrs.formula+'$'}).setTextSelection(pos+1+node.attrs.formula.length).run();});
+    return {dom};};},
+  addInputRules(){return [new InputRule({find:/(?<![\\$])\$([^$\n]+)\$$/,handler:({state,range,match})=>{if(!match[1].trim()||state.selection.$from.parent.type.spec.code||state.selection.$from.marks().some(mark=>mark.type.name==='code'))return null;state.tr.replaceWith(range.from,range.to,this.type.create({formula:match[1]}));}})];},
+  renderText({node}){return '$'+node.attrs.formula+'$';},
+  markdownTokenizer:{name:'inlineMath',level:'inline',start:src=>src.indexOf('$'),tokenize(src){if(src[0]!=='$'||src[1]==='$'||src.startsWith('\\$'))return;const m=/^\$([^$\n]+?)\$(?!\$)/.exec(src);if(m&&m[1].trim())return {type:'inlineMath',raw:m[0],formula:m[1]};}},
+  parseMarkdown:token=>({type:'inlineMath',attrs:{formula:token.formula}}),
+  renderMarkdown:node=>`$${node.attrs.formula}$`
+});
+export function extensions(){return [StarterKit.configure({codeBlock:false,undoRedo:false,trailingNode:false,underline:false,link:{openOnClick:false,autolink:true,protocols:['https','http','mailto']}}),FencedCode,LogseqHighlight,InlineMath,WikiText,TableKit,Image.configure({allowBase64:false}),TaskList,TaskItem.configure({nested:true}),Markdown.configure({markedOptions:{gfm:true,breaks:true}})];}
 
 // Wiki links are ordinary editable text, but must not be backslash-escaped when
 // Markdown is saved. Protect them only in the JSON passed to the serializer.
@@ -56,9 +78,9 @@ export function markdownFor(editor,doc=editor.getJSON()){
     if(node.type==='codeBlock')return node;
     if(node.type==='text'&&!node.marks?.some(m=>m.type==='code')){
       const pieces=[];let last=0;
-      for(const m of node.text.matchAll(/\[[^\]\n]+\]\(\[\[[^\]\n]+\]\]\)|(?:--|@)?\[\[[^\]\n]+\]\]/g)){
+      for(const m of node.text.matchAll(/\[[^\]\n]+\]\(\[\[[^\]\n]+\]\]\)|(?:--|@)?\[\[[^\]\n]+\]\]|(?<![\\$])\$[^$\n]+?\$(?!\$)/g)){
         if(m.index>last)pieces.push({...node,text:node.text.slice(last,m.index)});
-        pieces.push({type:'wikiText',attrs:{raw:m[0]},marks:node.marks});last=m.index+m[0].length;
+        pieces.push(m[0].startsWith('$')?{type:'inlineMath',attrs:{formula:m[0].slice(1,-1)},marks:node.marks}:{type:'wikiText',attrs:{raw:m[0]},marks:node.marks});last=m.index+m[0].length;
       }
       if(!pieces.length)return node;if(last<node.text.length)pieces.push({...node,text:node.text.slice(last)});return pieces;
     }

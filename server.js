@@ -31,6 +31,10 @@ http.createServer(async (req,res) => {
     if(/^\/node_modules\/pdfjs-dist\/(?:cmaps|standard_fonts|wasm)\/[a-zA-Z0-9_.-]+$/.test(pathname)){
       const body=await readFile(path.join(root,pathname));res.writeHead(200,{'Content-Type':pathname.endsWith('.wasm')?'application/wasm':pathname.endsWith('.js')?'text/javascript':'application/octet-stream'});res.end(body);return;
     }
+    if(pathname==='/node_modules/katex/dist/katex.mjs'||pathname==='/node_modules/katex/dist/katex.min.css'||/^\/node_modules\/katex\/dist\/fonts\/KaTeX_[A-Za-z0-9_-]+\.(?:woff2?|ttf)$/.test(pathname)){
+      const body=await readFile(path.join(root,pathname));const ext=path.extname(pathname);
+      res.writeHead(200,{'Content-Type':ext==='.css'?'text/css':ext==='.woff2'?'font/woff2':ext==='.woff'?'font/woff':ext==='.ttf'?'font/ttf':'text/javascript','Cache-Control':'public, max-age=31536000, immutable'});res.end(body);return;
+    }
     if(pathname==='/api/arxiv'){
       const query=new URL(req.url,'http://localhost').searchParams.get('q')||'';
       if(query.length<3||query.length>300){res.writeHead(400);res.end('Invalid query');return;}
@@ -45,7 +49,7 @@ http.createServer(async (req,res) => {
     }
     if(pathname==='/node_modules/marked/lib/marked.esm.js'){const body=await readFile(path.join(root,'node_modules/marked/lib/marked.esm.js'));res.writeHead(200,{'Content-Type':'text/javascript'});res.end(body);return;}
     const target = path.resolve(root, '.' + (pathname === '/' ? '/index.html' : pathname));
-    if (!target.startsWith(root) || !['learning-context.js','learning-python.js','learning.js','learning.bundle.js','learning-runner.js','learning-model.js','index.html','workspace-merge.js','app.js','shortcuts.js','style.css','model.js','interactions.js','article-reader.js','pdf-reader.js','editor.js','github.js','github-format.js','resize.js','panels.js','panel-drag.js','google-drive.js','tags.js','logseq.js','graph.js','markdown.js','selection.js','clipboard.js','rich.bundle.js'].includes(path.basename(target))) {res.writeHead(404);res.end();return;}
+    if (!target.startsWith(root) || !['learning-context.js','learning-python.js','learning.js','learning.bundle.js','learning-runner.js','learning-model.js','index.html','workspace-merge.js','app.js','shortcuts.js','style.css','model.js','interactions.js','article-reader.js','pdf-reader.js','editor.js','github.js','github-format.js','resize.js','panels.js','panel-drag.js','block-drag.js','google-drive.js','tags.js','logseq.js','graph.js','markdown.js','selection.js','clipboard.js','rich.bundle.js'].includes(path.basename(target))) {res.writeHead(404);res.end();return;}
     const body = await readFile(target);
     res.writeHead(200, {'Content-Type':types[path.extname(target)] || 'text/plain','Cache-Control':'no-store'});res.end(body);
   } catch {res.writeHead(404);res.end('Not found');}

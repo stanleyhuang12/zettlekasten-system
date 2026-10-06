@@ -13,6 +13,14 @@ npm start
 
 Open http://localhost:3000. The server binds only to your computer (127.0.0.1).
 
+You can also use `./athens.sh` (or `./athens.sh run`) to run in the terminal;
+press Control+C to stop. Use `./athens.sh bg` to run in the background and
+`./athens.sh stop` to stop that background process. Background logs are appended
+to `.local/server.log`. Run `npm install` before the first launch. The script
+works from any directory and builds the editor before starting. It only stops
+background processes it started; an older manually started server must be stopped
+separately.
+
 ## Write
 
 - Click a block to edit, or click anywhere in the blank writing area below your notes to start a new block (an existing empty last block is reused). Enter splits a block; Shift+Enter adds a line break.
