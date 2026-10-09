@@ -1,5 +1,5 @@
 import {block,indent} from './model.js';
-import {completionContext,completionItems,insertCompletion,moveSubtree} from './interactions.js';
+import {completionContext,completionItems,insertCompletion,moveSubtree,searchPapers,createPaperTypeahead} from './interactions.js';
 
 let active=null;
 export function activeEditor(){return active;}
@@ -13,25 +13,27 @@ export function mountEditor(el,p,b,api,caret) {
   input.value=b.text;input.rows=1;input.setAttribute('aria-label','Edit block');
   input.setAttribute('aria-autocomplete','list');input.setAttribute('aria-expanded','false');
   el.append(input);
-  let popup=null,items=[],context=null,selected=0,previousToken='',dismissed=false;
+  let popup=null,items=[],context=null,selected=0,previousToken='',dismissed=false,paperItems=[],paperStatus='Type 3 characters to search papers',updatingPaperSearch=false;
+  const paperSearch=createPaperTypeahead(searchPapers,state=>{paperItems=state.items;paperStatus=state.status;if(!updatingPaperSearch&&context?.prefix==='scholar'&&!dismissed&&input.isConnected&&document.activeElement===input)suggest();});
   const close=()=>{popup?.remove();popup=null;input.setAttribute('aria-expanded','false');input.removeAttribute('aria-controls');input.removeAttribute('aria-activedescendant');};
   const resize=()=>{input.style.height='auto';input.style.height=input.scrollHeight+'px';};
   const commit=()=>{api.checkpoint(false);b.text=input.value;resize();api.save();};
-  const session={el,editor:{get state(){return {selection:{from:input.selectionStart,to:input.selectionEnd,empty:input.selectionStart===input.selectionEnd},doc:{content:{size:input.value.length}}};},view:{composing:false},commands:{setTextSelection(selection){input.setSelectionRange(selection.from,selection.to);}}},finish(display=false){if(active===session)active=null;input.onblur=null;close();b.text=input.value;api.finishTyping();api.save();input.blur();if(display&&el.isConnected)api.display(el,b);}};
+  const session={el,editor:{get state(){return {selection:{from:input.selectionStart,to:input.selectionEnd,empty:input.selectionStart===input.selectionEnd},doc:{content:{size:input.value.length}}};},view:{composing:false},commands:{setTextSelection(selection){input.setSelectionRange(selection.from,selection.to);}}},finish(display=false){if(active===session)active=null;paperSearch.stop();input.onblur=null;close();b.text=input.value;api.finishTyping();api.save();input.blur();if(display&&el.isConnected)api.display(el,b);}};
   active=session;
-  function choose(index){const item=items[index];if(!item)return;api.checkpoint();const inserted=insertCompletion(input.value,context,item.value);input.value=inserted.text;b.text=inserted.text;if(item.title)api.ensure(item.title);input.setSelectionRange(inserted.caret,inserted.caret);resize();api.save();close();dismissed=true;input.focus();}
+  function choose(index){const item=items[index];if(!item)return;api.checkpoint();const inserted=insertCompletion(input.value,context,item.value);input.value=inserted.text;b.text=inserted.text;if(item.paper){const paper=api.ensure(item.label);if(item.pdfURL)paper.article={...paper.article,pdfURL:item.pdfURL};}if(item.title)api.ensure(item.title);if(item.url)window.open(item.url,'_blank','noopener,noreferrer');input.setSelectionRange(inserted.caret,inserted.caret);resize();api.save();close();dismissed=true;input.focus();}
   function suggest(){
     if(input.selectionStart!==input.selectionEnd){close();return;}
     context=completionContext(input.value,input.selectionStart);
     if(!context||dismissed){close();return;}
     items=completionItems(context,api.pages());
+    if(context.prefix==='scholar'){updatingPaperSearch=true;paperSearch.update(context.query);updatingPaperSearch=false;items=[...paperItems,...items];}else{paperSearch.stop();paperItems=[];}
     const token=context.kind+context.query;if(token!==previousToken)selected=0;previousToken=token;
     selected=Math.max(0,Math.min(selected,items.length-1));close();if(!items.length)return;
     popup=document.createElement('div');popup.className='completion';popup.id='completion-'+b.id;popup.setAttribute('role','listbox');popup.setAttribute('aria-label',context.kind==='page'?'Page suggestions':'Commands');
-    const label=document.createElement('div');label.className='completion-label';label.textContent=context.kind==='page'?'LINK A PAGE':'INSERT';popup.append(label);
-    items.forEach((item,i)=>{const option=document.createElement('button');option.type='button';option.id=popup.id+'-'+i;option.setAttribute('role','option');option.setAttribute('aria-selected',i===selected?'true':'false');option.className=i===selected?'selected':'';const name=document.createElement('span');name.textContent=item.label;const detail=document.createElement('small');detail.textContent=item.detail;option.append(name,detail);option.onmousedown=e=>e.preventDefault();option.onclick=e=>{e.stopPropagation();choose(i);};popup.append(option);});
-    const hint=document.createElement('div');hint.className='completion-hint';hint.textContent='↑ ↓ select · Enter or Tab insert · Esc dismiss';popup.append(hint);document.body.append(popup);
-    const rect=input.getBoundingClientRect();popup.style.width=Math.min(340,innerWidth-24)+'px';popup.style.left=Math.max(12,Math.min(rect.left,innerWidth-popup.offsetWidth-12))+'px';const below=rect.bottom+5;popup.style.top=(below+popup.offsetHeight>innerHeight?Math.max(8,rect.top-popup.offsetHeight-5):below)+'px';
+    const label=document.createElement('div');label.className='completion-label';label.textContent=context.prefix==='scholar'?'PAPERS · CROSSREF / ARXIV':context.kind==='page'?'LINK A PAGE':'INSERT';popup.append(label);
+    items.forEach((item,i)=>{const option=document.createElement('button');option.type='button';option.id=popup.id+'-'+i;option.setAttribute('role','option');option.setAttribute('aria-selected',i===selected?'true':'false');option.className=(i===selected?'selected ':'')+(item.paper?'paper-suggestion':'');const name=document.createElement('span');name.textContent=item.label;const detail=document.createElement('small');detail.textContent=item.detail;option.append(name,detail);option.onmousedown=e=>e.preventDefault();option.onclick=e=>{e.stopPropagation();choose(i);};popup.append(option);});
+    const hint=document.createElement('div');hint.className='completion-hint';hint.textContent=context.prefix==='scholar'?paperStatus:'↑ ↓ select · Enter or Tab insert · Esc dismiss';popup.append(hint);document.body.append(popup);
+    const rect=input.getBoundingClientRect();popup.style.width=Math.min(context.prefix==='scholar'?480:340,innerWidth-24)+'px';popup.style.left=Math.max(12,Math.min(rect.left,innerWidth-popup.offsetWidth-12))+'px';const below=rect.bottom+5;popup.style.top=(below+popup.offsetHeight>innerHeight?Math.max(8,rect.top-popup.offsetHeight-5):below)+'px';
     input.setAttribute('aria-expanded','true');input.setAttribute('aria-controls',popup.id);input.setAttribute('aria-activedescendant',popup.id+'-'+selected);
     popup.querySelector('.selected')?.scrollIntoView({block:'nearest'});
   }
