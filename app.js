@@ -60,9 +60,9 @@ function cacheSyncBase(value){
 }
 function syncViews(){
  references=referenceIndex(data.pages);
- for(const row of app.querySelectorAll('.block-row')){const b=data.pages.find(p=>p.id===row.dataset.page)?.blocks.find(b=>b.id===row.dataset.block),el=row.querySelector('[data-edit]');if(b&&el&&!el.querySelector('[data-rich-editor]')){const html=formatted(b.text)||'';if(el.innerHTML!==html)el.innerHTML=html;}}
+ for(const row of app.querySelectorAll('.block-row')){const b=data.pages.find(p=>p.id===row.dataset.page)?.blocks.find(b=>b.id===row.dataset.block),el=row.querySelector('[data-edit]');if(b&&el&&!el.querySelector('[data-rich-editor],textarea')){const html=formatted(b.text)||'';if(el.innerHTML!==html)el.innerHTML=html;}}
  for(const doc of app.querySelectorAll('.document[data-document]')){const p=data.pages.find(p=>p.id===doc.dataset.document);if(p){const el=doc.querySelector('.references'),html=referenceHTML(p);if(el&&el.outerHTML!==html){
- const editing=el.querySelector('[data-rich-editor]')?.closest('[data-reference]');
+ const editing=el.querySelector('[data-rich-editor],textarea')?.closest('[data-reference]');
  if(!editing)el.outerHTML=html;
  else {
   const template=document.createElement('template');template.innerHTML=html;const next=template.content.firstElementChild;
