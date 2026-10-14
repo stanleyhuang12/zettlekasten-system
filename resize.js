@@ -38,7 +38,8 @@ export function bindResizers(app){
     app.style.setProperty('--left-width',widths.left+'px');app.style.setProperty('--right-width',widths.right+'px');
     for(const h of handles){
       const side=h.dataset.resize,{min,max}=limits(side,widths);
-      h.setAttribute('aria-valuenow',Math.round(widths[side]));h.setAttribute('aria-valuemin',min);h.setAttribute('aria-valuemax',Math.round(max));h.setAttribute('aria-valuetext',`${Math.round(widths[side])} pixels`);
+      const value=side==='left'?widths.left:(h.nextElementSibling?.getBoundingClientRect().width??widths.right);
+      h.setAttribute('aria-valuenow',Math.round(value));h.setAttribute('aria-valuemin',min);h.setAttribute('aria-valuemax',Math.round(max));h.setAttribute('aria-valuetext',`${Math.round(value)} pixels`);
     }
     return widths;
   }
@@ -50,14 +51,14 @@ export function bindResizers(app){
   function finish(cancel=false){if(!drag)return;const active=drag;drag=null;cancelAnimationFrame(frame);frame=0;if(cancel){preferred={...active.before};columns={...active.columns};}apply();document.body.classList.remove('resizing-panels');active.handle.classList.remove('dragging');if(active.handle.hasPointerCapture(active.id))active.handle.releasePointerCapture(active.id);if(!cancel)persist();}
   handles.forEach(handle=>{
     const side=handle.dataset.resize;
-    handle.onpointerdown=e=>{if(e.button!==0||app.clientWidth<=700)return;e.preventDefault();const widths=apply();drag={handle,id:e.pointerId,x:e.clientX,width:widths[side],before:{...preferred},columns:{...columns},neighbor:neighborFor(side),neighborWidth:neighborFor(side)?.getBoundingClientRect().width||0};handle.setPointerCapture(e.pointerId);handle.focus({preventScroll:true});document.body.classList.add('resizing-panels');handle.classList.add('dragging');};
+    handle.onpointerdown=e=>{if(e.button!==0||app.clientWidth<=700)return;e.preventDefault();const widths=apply(),neighbor=neighborFor(side);drag={handle,id:e.pointerId,x:e.clientX,width:side==='left'?widths.left:(panelFor(side)?.getBoundingClientRect().width??widths.right),before:{...preferred},columns:{...columns},neighbor,neighborWidth:neighbor?.getBoundingClientRect().width||0};handle.setPointerCapture(e.pointerId);handle.focus({preventScroll:true});document.body.classList.add('resizing-panels');handle.classList.add('dragging');};
     const movePointer=e=>{if(!drag||drag.handle!==handle||e.pointerId!==drag.id)return;const delta=e.clientX-drag.x;if(drag.neighbor){const value=clamp(drag.width-delta,200,drag.width+drag.neighborWidth-200);columns[panelFor(side).dataset.panelColumn]=value;columns[drag.neighbor.dataset.panelColumn]=drag.width+drag.neighborWidth-value;}else setWidth(side,drag.width+delta*(side==='left'?1:-1));apply();};
     window.addEventListener('pointermove',movePointer,{signal:resizeEvents.signal});
-    window.addEventListener('pointerup',e=>{if(drag?.handle===handle&&drag.id===e.pointerId)finish();},{signal:resizeEvents.signal});handle.onpointercancel=()=>finish(true);handle.onlostpointercapture=()=>finish(true);
+    window.addEventListener('pointerup',e=>{if(drag?.handle===handle&&drag.id===e.pointerId)finish();},{signal:resizeEvents.signal});handle.onpointercancel=()=>finish();handle.onlostpointercapture=()=>finish();
     handle.ondblclick=()=>{setWidth(side,defaults[side==='left'?'left':'right']);apply();persist();};
     handle.onkeydown=e=>{if(e.key==='Escape'&&drag){e.preventDefault();e.stopPropagation();finish(true);return;}if(!['ArrowLeft','ArrowRight','Home'].includes(e.key))return;e.preventDefault();const widths=apply();const delta=(e.key==='ArrowRight'?1:-1)*(side==='left'?1:-1)*(e.shiftKey?40:10);setWidth(side,e.key==='Home'?defaults[side==='left'?'left':'right']:widths[side]+delta);apply();persist();};
   });
-  const onResize=()=>{finish(true);apply();};const onBlur=()=>finish(true);
+  const onResize=()=>{finish();apply();};const onBlur=()=>finish();
   const observer=new MutationObserver(onResize);observer.observe(app,{attributes:true,attributeFilter:['class']});
   window.addEventListener('resize',onResize);window.addEventListener('blur',onBlur);
   cleanup=()=>{resizeEvents.abort();observer.disconnect();finish(true);cancelAnimationFrame(frame);window.removeEventListener('resize',onResize);window.removeEventListener('blur',onBlur);};apply();bindStackResizers(app);

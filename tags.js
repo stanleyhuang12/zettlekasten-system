@@ -6,10 +6,10 @@ export function referenceColor(count){const strength=Math.min(1,Math.log2(1+Math
 export function syncPeople(data){const names=new Set();for(const p of data.pages)for(const b of p.blocks)if(!b.generatedPerson)for(const tag of tags(b.text))if(tag.kind==='person')names.add(tag.title);if(!names.size)return;for(const name of names){let p=data.pages.find(p=>p.title===name);if(!p){p={id:uid(),title:name,blocks:[block()]};data.pages.push(p);}p.kind='person';}let index=data.pages.find(p=>p.title==='People');if(!index){index={id:uid(),title:'People',blocks:[]};data.pages.push(index);}for(const name of names)if(name!=='People'&&!index.blocks.some(b=>tags(b.text).some(t=>t.title===name)))index.blocks.push({...block(`@[[${name}]]`),generatedPerson:true});}
 
 // Ordinary wiki links always have a page, including links added by typing or paste.
-export function syncLinkedPages(data){
+export function syncLinkedPages(data,deferred=null){
  const titles=new Set(),existing=new Set(data.pages.map(p=>p.title.trim().toLocaleLowerCase()));
  for(const p of data.pages)for(const b of p.blocks)if(!b.generatedPerson)
-  for(const tag of tags(b.text))if(tag.kind==='page'&&tag.title.trim())titles.add(tag.title.trim());
+  for(const tag of tags(b.text))if(tag.kind==='page'&&tag.title.trim()&&!(deferred?.blockId===b.id&&deferred.index===tag.index&&deferred.title===tag.title))titles.add(tag.title.trim());
  let changed=false;
  for(const title of titles)if(!existing.has(title.toLocaleLowerCase())){
   existing.add(title.toLocaleLowerCase());
