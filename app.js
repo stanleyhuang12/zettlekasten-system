@@ -10,6 +10,7 @@ import {mountSelection} from './selection.js';
 import {tags,scholarURL,referenceIndex,referenceColor,syncPeople,syncLinkedPages} from './tags.js';
 import {mergeLogseq} from './logseq.js';
 import {graphHTML, mountGraph} from './graph.js';
+import {treeDiagramHTML,exportTreeDiagram} from './tree-diagram.js';
 const graphState={}; let disposeGraph=()=>{};
 import {openGoogleDrive} from './google-drive.js';
 import {resizeHandle,bindResizers,bindPanelDrag} from './resize.js';
@@ -41,6 +42,63 @@ let focusMode=localStorage.getItem('athens.focus-mode')==='true',writerReturn=nu
 let writerSize=Math.max(16,Math.min(30,Number(localStorage.getItem('athens.writer-size'))||22));
 const app=document.querySelector('#app');
 app.addEventListener('pointerdown',e=>{if(e.target.closest('#focus-mode,[data-writer-size]'))writerFocus=captureFocus();});
+app.addEventListener('input',event=>{
+ const input=event.target.closest('[data-tree-label]');if(!input)return;
+ const row=input.closest('[data-block]'),p=data.pages.find(page=>page.id===row?.dataset.page),b=p?.blocks.find(block=>block.id===input.dataset.treeLabel);if(!b)return;
+ checkpoint(false);b.text=input.value;const preview=input.closest('.tree-diagram-node')?.querySelector('[data-tree-preview]');if(preview)preview.innerHTML=diagramTextHTML(input.value)||'';scheduleSave();
+});
+app.addEventListener('focusin',event=>{
+ const input=event.target.closest('[data-tree-label]');if(!input||!writerActive())return;
+ app.querySelectorAll('.writer-current').forEach(row=>row.classList.remove('writer-current'));
+ input.closest('.block-row')?.classList.add('writer-current');app.classList.add('writer-has-focus');
+ requestAnimationFrame(()=>{const scroll=input.closest('.tree-diagram-scroll')||input.closest('.panel-body')||input.closest('.main-scroll');if(!scroll)return;const bounds=scroll.getBoundingClientRect(),caret=input.getBoundingClientRect(),delta=(caret.top+caret.bottom)/2-bounds.top-bounds.height*.46;if(Math.abs(delta)>2)scroll.scrollTop+=delta;const horizontal=(caret.left+caret.right)/2-bounds.left-bounds.width*.46;if(Math.abs(horizontal)>2)scroll.scrollLeft+=horizontal;});
+});
+app.addEventListener('pointerover',event=>{
+ const node=event.target.closest('.tree-diagram-node'),control=event.target.closest('.tree-node-plus'),canvas=(node||control)?.closest('.tree-diagram-canvas');if(!canvas)return;
+ const owner=node?.dataset.treeNode||control?.dataset.treeOwner;
+ canvas.querySelectorAll('.tree-node-plus').forEach(item=>item.classList.toggle('is-visible',item.dataset.treeOwner===owner));
+});
+app.addEventListener('pointerout',event=>{
+ const node=event.target.closest('.tree-diagram-node'),control=event.target.closest('.tree-node-plus'),canvas=(node||control)?.closest('.tree-diagram-canvas');if(!canvas)return;
+ const nextNode=event.relatedTarget?.closest?.('.tree-diagram-node'),nextControl=event.relatedTarget?.closest?.('.tree-node-plus');
+ if((node&&nextNode===node)||(control&&nextControl===control))return;
+ const owner=nextNode?.dataset.treeNode||nextControl?.dataset.treeOwner;
+ canvas.querySelectorAll('.tree-node-plus').forEach(item=>item.classList.toggle('is-visible',item.dataset.treeOwner===owner));
+});
+let treeHandleDrag=null,ignoreTreeNativeClick=false;
+app.addEventListener('pointerdown',event=>{
+ const handle=event.target.closest('.tree-node-plus');if(!handle||event.button!==0)return;
+ const canvas=handle.closest('.tree-diagram-canvas');if(!canvas)return;
+ treeHandleDrag={handle,canvas,pointerId:event.pointerId,startX:event.clientX,startY:event.clientY,left:parseFloat(handle.style.left),top:parseFloat(handle.style.top),dragged:false};
+ handle.setPointerCapture?.(event.pointerId);event.preventDefault();
+});
+app.addEventListener('pointermove',event=>{
+ const drag=treeHandleDrag;if(!drag||drag.pointerId!==event.pointerId)return;
+ const dx=event.clientX-drag.startX,dy=event.clientY-drag.startY;if(!drag.dragged&&Math.hypot(dx,dy)<4)return;
+ drag.dragged=true;drag.handle.classList.add('is-dragging');
+ const bounds=drag.canvas.getBoundingClientRect(),scaleX=drag.canvas.offsetWidth/bounds.width||1,scaleY=drag.canvas.offsetHeight/bounds.height||1;
+ drag.handle.style.left=`${drag.left+dx*scaleX}px`;drag.handle.style.top=`${drag.top+dy*scaleY}px`;
+});
+app.addEventListener('pointerup',event=>{
+ const drag=treeHandleDrag;if(!drag||drag.pointerId!==event.pointerId)return;treeHandleDrag=null;
+ drag.handle.classList.remove('is-dragging');
+ const bounds=drag.canvas.getBoundingClientRect(),inside=event.clientX>=bounds.left&&event.clientX<=bounds.right&&event.clientY>=bounds.top&&event.clientY<=bounds.bottom;
+ drag.handle.style.left=`${drag.left}px`;drag.handle.style.top=`${drag.top}px`;
+ if(drag.dragged){ignoreTreeNativeClick=true;if(inside)drag.handle.click();setTimeout(()=>{ignoreTreeNativeClick=false;},0);}
+});
+app.addEventListener('pointercancel',()=>{if(!treeHandleDrag)return;treeHandleDrag.handle.classList.remove('is-dragging');treeHandleDrag.handle.style.left=`${treeHandleDrag.left}px`;treeHandleDrag.handle.style.top=`${treeHandleDrag.top}px`;treeHandleDrag=null;});
+app.addEventListener('click',event=>{if(ignoreTreeNativeClick&&event.detail!==0){event.preventDefault();event.stopImmediatePropagation();ignoreTreeNativeClick=false;}},true);
+app.addEventListener('click',event=>{
+ const previewTarget=event.target.closest('[data-tree-preview]');
+ const edit=event.target.closest('[data-tree-edit]')||(previewTarget&&!event.target.closest('[data-tree-preview] a')?previewTarget:null),done=event.target.closest('[data-tree-done]');
+ if(edit||done){event.preventDefault();event.stopImmediatePropagation();const node=(edit||done).closest('.tree-diagram-node'),preview=node?.querySelector('.tree-node-preview'),editor=node?.querySelector('.tree-node-editor'),input=node?.querySelector('[data-tree-label]');if(edit){preview.hidden=true;editor.hidden=false;input.focus();input.setSelectionRange(input.value.length,input.value.length);}else{editor.hidden=true;preview.hidden=false;}return;}
+ const addChild=event.target.closest('[data-tree-add-child]'),addSibling=event.target.closest('[data-tree-add-sibling]'),removeNode=event.target.closest('[data-tree-delete]');
+ if(addChild||addSibling||removeNode){event.preventDefault();event.stopImmediatePropagation();const action=addChild||addSibling||removeNode,rootRow=action.closest('[data-page]'),root=action.closest('[data-tree-root]')?.dataset.treeRoot,p=data.pages.find(page=>page.id===rootRow?.dataset.page),nodeId=action.dataset.treeAddChild||action.dataset.treeAddSibling||action.dataset.treeDelete,index=p?.blocks.findIndex(block=>block.id===nodeId);if(!p||index<0||nodeId===root&&removeNode)return;const target=p.blocks[index];checkpoint();if(removeNode){let end=index+1;while(end<p.blocks.length&&p.blocks[end].depth>target.depth)end++;p.blocks.splice(index,end-index);save();render();return;}let insertion=index+1;while(insertion<p.blocks.length&&p.blocks[insertion].depth>target.depth)insertion++;const depth=target.depth+(addChild?1:0),created=block('',depth);p.blocks.splice(insertion,0,created);save();render();requestAnimationFrame(()=>{const editor=app.querySelector(`[data-tree-editor="${created.id}"]`),preview=app.querySelector(`[data-tree-preview="${created.id}"]`),input=editor?.querySelector('textarea');if(editor&&preview&&input){preview.hidden=true;editor.hidden=false;input.focus();}});return;}
+ const toggle=event.target.closest('[data-tree-toggle]'),download=event.target.closest('[data-tree-export]');if(!toggle&&!download)return;
+ event.preventDefault();event.stopImmediatePropagation();
+ if(toggle){const row=toggle.closest('[data-page]'),p=data.pages.find(page=>page.id===row?.dataset.page),b=p?.blocks.find(block=>block.id===toggle.dataset.treeToggle);if(!b)return;checkpoint();if(b.treeDiagram)delete b.treeDiagram;else b.treeDiagram=true;app.classList.remove('writer-has-focus','writer-typing');app.querySelectorAll('.writer-current').forEach(node=>node.classList.remove('writer-current'));save();render();return;}
+ const section=download.closest('.tree-diagram'),row=download.closest('[data-page]'),p=data.pages.find(page=>page.id===row?.dataset.page);if(section)void exportTreeDiagram(section,p?.title||'Tree diagram');
+},true);
 let saveError=false;let references=referenceIndex(data.pages);
 const refsFor=title=>references.get(title)||[];
 let pendingSave=null,unsavedSince=null;
@@ -157,8 +215,22 @@ app.addEventListener('contextmenu',e=>{
  const bounds=link.getBoundingClientRect(),x=e.clientX||bounds.left,y=e.clientY||bounds.bottom;
  menu.style.left=Math.max(8,Math.min(x,innerWidth-menu.offsetWidth-8))+'px';menu.style.top=Math.max(8,Math.min(y,innerHeight-menu.offsetHeight-8))+'px';internal.focus();
 });
+app.addEventListener('contextmenu',event=>{
+ if(event.defaultPrevented)return;
+ const row=event.target.closest('.block-row[data-block]');if(!row)return;
+ const p=data.pages.find(page=>page.id===row.dataset.page),b=p?.blocks.find(block=>block.id===row.dataset.block);if(!b||b.pdfQuote||b.learning)return;
+ event.preventDefault();document.querySelector('.tree-context-menu')?.hidePopover();
+ const menu=document.createElement('div');menu.className='page-options-menu tree-context-menu';menu.setAttribute('popover','manual');menu.setAttribute('role','menu');menu.setAttribute('aria-label','Bullet actions');
+ const action=document.createElement('button');action.type='button';action.setAttribute('role','menuitem');action.textContent=b.treeDiagram?'Return to outline':'Generate tiling tree';action.onclick=()=>{menu.hidePopover();finishEditor();checkpoint();if(b.treeDiagram)delete b.treeDiagram;else b.treeDiagram=true;app.classList.remove('writer-has-focus','writer-typing');app.querySelectorAll('.writer-current').forEach(node=>node.classList.remove('writer-current'));save();render();};menu.append(action);
+ const events=new AbortController();menu.addEventListener('toggle',()=>{if(!menu.matches(':popover-open')){events.abort();menu.remove();}});
+ document.addEventListener('pointerdown',click=>{if(!menu.contains(click.target))menu.hidePopover();},{signal:events.signal});
+ document.addEventListener('keydown',key=>{if(key.key==='Escape'){key.preventDefault();key.stopPropagation();menu.hidePopover();row.focus?.();}},{capture:true,signal:events.signal});
+ menu.onkeydown=key=>{if(!['ArrowDown','ArrowUp','Home','End'].includes(key.key))return;key.preventDefault();const items=[...menu.children],index=items.indexOf(document.activeElement);items[key.key==='Home'?0:key.key==='End'?items.length-1:(index+(key.key==='ArrowDown'?1:-1)+items.length)%items.length].focus();};
+ document.body.append(menu);menu.showPopover();menu.style.left=Math.max(8,Math.min(event.clientX,innerWidth-menu.offsetWidth-8))+'px';menu.style.top=Math.max(8,Math.min(event.clientY,innerHeight-menu.offsetHeight-8))+'px';action.focus();
+});
 const renderMarkdown=createMarkdown((title,prefix)=>{const count=refsFor(title).length,kind=prefix==='--'?'scholar':prefix==='@'?'person':'page';const mark=kind==='scholar'?icon('book'):kind==='person'?icon('person'):'';const destination=kind==='scholar'?`data-article="${esc(title)}" href="#" aria-haspopup="menu"`:`href="#" data-link="${esc(title)}"`;return `<a ${destination} class="page-link tag-${kind}" style="color:${referenceColor(count)}" title="${count} references">${mark}<span class="bracket">[[</span>${esc(title)}<span class="bracket">]]</span></a>`;});
-function formatted(text){const task=taskMarker(text);if(task)return `<button class="task-check ${task.state==='DONE'?'done':''}" data-task="toggle" role="checkbox" aria-checked="${task.state==='DONE'}" aria-label="Mark task ${task.state==='DONE'?'incomplete':'complete'}">${task.state==='DONE'?'✓':''}</button><span class="task-marker">${task.state}</span> <div class="task-body ${task.state==='DONE'?'task-done':''}">${renderMarkdown(text.slice(task.length))}</div>`;return renderMarkdown(text);}
+function formatted(text){const task=taskMarker(text);if(task)return `<button class="task-check ${task.state==='DONE'?'done':''}" data-task="toggle" role="checkbox" aria-checked="${String(task.state==='DONE')}" aria-label="Mark task ${task.state==='DONE'?'incomplete':'complete'}">${task.state==='DONE'?'✓':''}</button><span class="task-marker">${task.state}</span> <div class="task-body ${task.state==='DONE'?'task-done':''}">${renderMarkdown(text.slice(task.length))}</div>`;return renderMarkdown(text);}
+function diagramTextHTML(text){const task=taskMarker(text);return `${task?`<span class="tree-task-preview ${task.state==='DONE'?'done':''}" aria-label="${task.state}">${task.state==='DONE'?'✓':'○'}</span> `:''}${renderMarkdown(task?text.slice(task.length):text)}`;}
 
 function pdfQuoteHTML(p,b){return `<button type="button" class="pdf-quote-reference" data-pdf-reference="${b.id}" data-source-page="${p.id}" aria-label="Show quoted passage on PDF page ${b.pdfQuote.page}"><blockquote>${esc(b.pdfQuote.text)}</blockquote><span class="pdf-reference-label">p. ${b.pdfQuote.page} ↗</span></button>`;}
 async function showPDFReference(button){
@@ -168,13 +240,14 @@ async function showPDFReference(button){
  const reader=app.querySelector(`[data-reader="${p.id}"] [data-pdf-url]`);if(reader)await revealPDFQuote(reader,quote);
 }
 function blockRowHTML(p,b,depth=b.depth,reference=false,child=p.blocks[p.blocks.indexOf(b)+1]?.depth>b.depth){
- return `<div class="block-row${reference?' reference-text':''}" style="--depth:${depth}" data-block="${b.id}" data-page="${p.id}"><button class="fold ${child?'has-child':''}" data-fold="${b.id}" title="Collapse children">${collapsed.has(b.id)?'›':'⌄'}</button><button class="bullet" aria-label="Drag to move block" title="Drag to move · ${b.learning?'Select code block':child?'Collapse children':'Edit block'}" data-bullet="${b.id}">•</button>${b.learning?`<div class="block-text inline-learn-container" data-inline-learning="${b.id}" data-learning-page="${p.id}"></div>`:b.pdfQuote?`<div class="block-text pdf-quote-readonly">${pdfQuoteHTML(p,b)}</div>`:`<div class="block-text" tabindex="0" data-edit="${b.id}">${formatted(b.text)||''}</div>`}</div>`;
+ const content=b.treeDiagram?treeDiagramHTML(p,b,esc,diagramTextHTML):b.learning?`<div class="block-text inline-learn-container" data-inline-learning="${b.id}" data-learning-page="${p.id}"></div>`:b.pdfQuote?`<div class="block-text pdf-quote-readonly">${pdfQuoteHTML(p,b)}</div>`:`<div class="block-text" tabindex="0" data-edit="${b.id}">${formatted(b.text)||''}</div>`;
+ return `<div class="block-row${reference?' reference-text':''}" style="--depth:${depth}" data-block="${b.id}" data-page="${p.id}"><button class="fold ${child?'has-child':''}" data-fold="${b.id}" title="Collapse children">${collapsed.has(b.id)?'›':'⌄'}</button><button class="bullet" aria-label="Drag to move block" title="Drag to move · ${b.learning?'Select code block':child?'Collapse children':'Edit block'}" data-bullet="${b.id}">•</button>${content}</div>`;
 }
 function outlineHTML(p,entries,base=0,reference=false){
  // Empty source blocks are useful editing targets, but appear as stray bullets in excerpts.
  // Keep empty parents only when they provide structure for a nonempty descendant.
  if(reference&&entries[0]?.id!==activeReference){const visible=[];let nextDepth=null;for(let i=entries.length-1;i>=0;i--){const b=entries[i];if(b.text.trim()||b.pdfQuote||b.learning||(nextDepth!==null&&nextDepth>b.depth)){visible.push(b);nextDepth=b.depth;}}entries=visible.reverse();}
- let hiddenAt=null;return entries.map((b,i)=>{if(hiddenAt!==null&&b.depth>hiddenAt)return '';hiddenAt=null;if(collapsed.has(b.id)&&!writerActive())hiddenAt=b.depth;return blockRowHTML(p,b,b.depth-base,reference,entries[i+1]?.depth>b.depth);}).join('');
+ let hiddenAt=null;return entries.map((b,i)=>{if(hiddenAt!==null&&b.depth>hiddenAt)return '';hiddenAt=null;if((collapsed.has(b.id)&&!writerActive())||b.treeDiagram)hiddenAt=b.depth;return blockRowHTML(p,b,b.depth-base,reference,entries[i+1]?.depth>b.depth);}).join('');
 }
 function blocksHTML(p,compact=false){return outlineHTML(p,p.blocks)+`<button class="add-block" data-add="${p.id}" aria-label="Start writing a new block">+</button>`;}
 function referenceHTML(p){

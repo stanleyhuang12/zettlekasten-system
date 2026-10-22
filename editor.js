@@ -83,7 +83,7 @@ function centerWriter(editor,el){
  cancelAnimationFrame(writerCenterFrame);
  writerCenterFrame=requestAnimationFrame(()=>{
   if(editor.isDestroyed||!editor.state.selection.empty||!el.isConnected)return;
-  const scroll=el.closest('.main-scroll');if(!scroll)return;
+  const scroll=el.closest('.panel-body')||el.closest('.main-scroll');if(!scroll)return;
   const bounds=scroll.getBoundingClientRect(),caret=editor.view.coordsAtPos(editor.state.selection.from);
   const delta=(caret.top+caret.bottom)/2-bounds.top-bounds.height*.46;
   if(Math.abs(delta)>2)scroll.scrollTop+=delta;
