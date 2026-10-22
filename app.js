@@ -45,7 +45,7 @@ app.addEventListener('pointerdown',e=>{if(e.target.closest('#focus-mode,[data-wr
 app.addEventListener('input',event=>{
  const input=event.target.closest('[data-tree-label]');if(!input)return;
  const row=input.closest('[data-block]'),p=data.pages.find(page=>page.id===row?.dataset.page),b=p?.blocks.find(block=>block.id===input.dataset.treeLabel);if(!b)return;
- checkpoint(false);b.text=input.value;const preview=input.closest('.tree-diagram-node')?.querySelector('[data-tree-preview]');if(preview)preview.innerHTML=diagramTextHTML(input.value)||'';scheduleSave();
+ checkpoint(false);b.text=input.value;scheduleSave();
 });
 app.addEventListener('focusin',event=>{
  const input=event.target.closest('[data-tree-label]');if(!input||!writerActive())return;
@@ -53,17 +53,23 @@ app.addEventListener('focusin',event=>{
  input.closest('.block-row')?.classList.add('writer-current');app.classList.add('writer-has-focus');
  requestAnimationFrame(()=>{const scroll=input.closest('.tree-diagram-scroll')||input.closest('.panel-body')||input.closest('.main-scroll');if(!scroll)return;const bounds=scroll.getBoundingClientRect(),caret=input.getBoundingClientRect(),delta=(caret.top+caret.bottom)/2-bounds.top-bounds.height*.46;if(Math.abs(delta)>2)scroll.scrollTop+=delta;const horizontal=(caret.left+caret.right)/2-bounds.left-bounds.width*.46;if(Math.abs(horizontal)>2)scroll.scrollLeft+=horizontal;});
 });
+function showTreeHandle(node){
+ const canvas=node?.closest('.tree-diagram-canvas');if(!canvas)return;
+ const owner=node.dataset.treeNode;
+ canvas.querySelectorAll('.tree-node-plus').forEach(item=>{
+  const active=item.dataset.treeOwner===owner;item.classList.toggle('is-visible',active);if(!active)return;
+  item.style.left=`${node.offsetLeft+node.offsetWidth/2}px`;item.style.top=`${node.offsetTop+node.offsetHeight}px`;
+ });
+}
 app.addEventListener('pointerover',event=>{
- const node=event.target.closest('.tree-diagram-node'),control=event.target.closest('.tree-node-plus'),canvas=(node||control)?.closest('.tree-diagram-canvas');if(!canvas)return;
- const owner=node?.dataset.treeNode||control?.dataset.treeOwner;
- canvas.querySelectorAll('.tree-node-plus').forEach(item=>item.classList.toggle('is-visible',item.dataset.treeOwner===owner));
+ const node=event.target.closest('.tree-diagram-node'),control=event.target.closest('.tree-node-plus');
+ if(node)showTreeHandle(node);else if(control){const owner=control.closest('.tree-diagram-canvas')?.querySelector(`[data-tree-node="${CSS.escape(control.dataset.treeOwner)}"]`);if(owner)showTreeHandle(owner);}
 });
 app.addEventListener('pointerout',event=>{
  const node=event.target.closest('.tree-diagram-node'),control=event.target.closest('.tree-node-plus'),canvas=(node||control)?.closest('.tree-diagram-canvas');if(!canvas)return;
  const nextNode=event.relatedTarget?.closest?.('.tree-diagram-node'),nextControl=event.relatedTarget?.closest?.('.tree-node-plus');
  if((node&&nextNode===node)||(control&&nextControl===control))return;
- const owner=nextNode?.dataset.treeNode||nextControl?.dataset.treeOwner;
- canvas.querySelectorAll('.tree-node-plus').forEach(item=>item.classList.toggle('is-visible',item.dataset.treeOwner===owner));
+ if(nextNode)showTreeHandle(nextNode);else if(nextControl){const ownerNode=canvas.querySelector(`[data-tree-node="${CSS.escape(nextControl.dataset.treeOwner)}"]`);if(ownerNode)showTreeHandle(ownerNode);}else canvas.querySelectorAll('.tree-node-plus').forEach(item=>item.classList.remove('is-visible'));
 });
 let treeHandleDrag=null,ignoreTreeNativeClick=false;
 app.addEventListener('pointerdown',event=>{
@@ -77,23 +83,21 @@ app.addEventListener('pointermove',event=>{
  const dx=event.clientX-drag.startX,dy=event.clientY-drag.startY;if(!drag.dragged&&Math.hypot(dx,dy)<4)return;
  drag.dragged=true;drag.handle.classList.add('is-dragging');
  const bounds=drag.canvas.getBoundingClientRect(),scaleX=drag.canvas.offsetWidth/bounds.width||1,scaleY=drag.canvas.offsetHeight/bounds.height||1;
- drag.handle.style.left=`${drag.left+dx*scaleX}px`;drag.handle.style.top=`${drag.top+dy*scaleY}px`;
+ const nudge=(value,scale)=>Math.max(-18,Math.min(18,value*scale));
+ drag.handle.style.left=`${drag.left+nudge(dx,scaleX)}px`;drag.handle.style.top=`${drag.top+nudge(dy,scaleY)}px`;
 });
 app.addEventListener('pointerup',event=>{
  const drag=treeHandleDrag;if(!drag||drag.pointerId!==event.pointerId)return;treeHandleDrag=null;
  drag.handle.classList.remove('is-dragging');
  const bounds=drag.canvas.getBoundingClientRect(),inside=event.clientX>=bounds.left&&event.clientX<=bounds.right&&event.clientY>=bounds.top&&event.clientY<=bounds.bottom;
  drag.handle.style.left=`${drag.left}px`;drag.handle.style.top=`${drag.top}px`;
- if(drag.dragged){ignoreTreeNativeClick=true;if(inside)drag.handle.click();setTimeout(()=>{ignoreTreeNativeClick=false;},0);}
+ if(drag.dragged){const distance=Math.hypot(event.clientX-drag.startX,event.clientY-drag.startY);ignoreTreeNativeClick=true;if(inside&&distance>=28)drag.handle.click();setTimeout(()=>{ignoreTreeNativeClick=false;},0);}
 });
 app.addEventListener('pointercancel',()=>{if(!treeHandleDrag)return;treeHandleDrag.handle.classList.remove('is-dragging');treeHandleDrag.handle.style.left=`${treeHandleDrag.left}px`;treeHandleDrag.handle.style.top=`${treeHandleDrag.top}px`;treeHandleDrag=null;});
 app.addEventListener('click',event=>{if(ignoreTreeNativeClick&&event.detail!==0){event.preventDefault();event.stopImmediatePropagation();ignoreTreeNativeClick=false;}},true);
 app.addEventListener('click',event=>{
- const previewTarget=event.target.closest('[data-tree-preview]');
- const edit=event.target.closest('[data-tree-edit]')||(previewTarget&&!event.target.closest('[data-tree-preview] a')?previewTarget:null),done=event.target.closest('[data-tree-done]');
- if(edit||done){event.preventDefault();event.stopImmediatePropagation();const node=(edit||done).closest('.tree-diagram-node'),preview=node?.querySelector('.tree-node-preview'),editor=node?.querySelector('.tree-node-editor'),input=node?.querySelector('[data-tree-label]');if(edit){preview.hidden=true;editor.hidden=false;input.focus();input.setSelectionRange(input.value.length,input.value.length);}else{editor.hidden=true;preview.hidden=false;}return;}
  const addChild=event.target.closest('[data-tree-add-child]'),addSibling=event.target.closest('[data-tree-add-sibling]'),removeNode=event.target.closest('[data-tree-delete]');
- if(addChild||addSibling||removeNode){event.preventDefault();event.stopImmediatePropagation();const action=addChild||addSibling||removeNode,rootRow=action.closest('[data-page]'),root=action.closest('[data-tree-root]')?.dataset.treeRoot,p=data.pages.find(page=>page.id===rootRow?.dataset.page),nodeId=action.dataset.treeAddChild||action.dataset.treeAddSibling||action.dataset.treeDelete,index=p?.blocks.findIndex(block=>block.id===nodeId);if(!p||index<0||nodeId===root&&removeNode)return;const target=p.blocks[index];checkpoint();if(removeNode){let end=index+1;while(end<p.blocks.length&&p.blocks[end].depth>target.depth)end++;p.blocks.splice(index,end-index);save();render();return;}let insertion=index+1;while(insertion<p.blocks.length&&p.blocks[insertion].depth>target.depth)insertion++;const depth=target.depth+(addChild?1:0),created=block('',depth);p.blocks.splice(insertion,0,created);save();render();requestAnimationFrame(()=>{const editor=app.querySelector(`[data-tree-editor="${created.id}"]`),preview=app.querySelector(`[data-tree-preview="${created.id}"]`),input=editor?.querySelector('textarea');if(editor&&preview&&input){preview.hidden=true;editor.hidden=false;input.focus();}});return;}
+ if(addChild||addSibling||removeNode){event.preventDefault();event.stopImmediatePropagation();const action=addChild||addSibling||removeNode,rootRow=action.closest('[data-page]'),root=action.closest('[data-tree-root]')?.dataset.treeRoot,p=data.pages.find(page=>page.id===rootRow?.dataset.page),nodeId=action.dataset.treeAddChild||action.dataset.treeAddSibling||action.dataset.treeDelete,index=p?.blocks.findIndex(block=>block.id===nodeId);if(!p||index<0||nodeId===root&&removeNode)return;const target=p.blocks[index];checkpoint();if(removeNode){let end=index+1;while(end<p.blocks.length&&p.blocks[end].depth>target.depth)end++;p.blocks.splice(index,end-index);save();render();return;}let insertion=index+1;while(insertion<p.blocks.length&&p.blocks[insertion].depth>target.depth)insertion++;const depth=target.depth+(addChild?1:0),created=block('',depth);p.blocks.splice(insertion,0,created);save();render();requestAnimationFrame(()=>app.querySelector(`[data-tree-label="${created.id}"]`)?.focus());return;}
  const toggle=event.target.closest('[data-tree-toggle]'),download=event.target.closest('[data-tree-export]');if(!toggle&&!download)return;
  event.preventDefault();event.stopImmediatePropagation();
  if(toggle){const row=toggle.closest('[data-page]'),p=data.pages.find(page=>page.id===row?.dataset.page),b=p?.blocks.find(block=>block.id===toggle.dataset.treeToggle);if(!b)return;checkpoint();if(b.treeDiagram)delete b.treeDiagram;else b.treeDiagram=true;app.classList.remove('writer-has-focus','writer-typing');app.querySelectorAll('.writer-current').forEach(node=>node.classList.remove('writer-current'));save();render();return;}

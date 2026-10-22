@@ -29,13 +29,13 @@ export function treeDiagramHTML(page,root,escapeHtml,renderText=text=>escapeHtml
  for(const item of positioned)for(const child of item.node.children){
   const target=byId.get(child.id),startX=item.x+NODE_WIDTH/2,startY=item.y+NODE_HEIGHT,endX=target.x+NODE_WIDTH/2,endY=target.y,curve=(endY-startY)*.48;
   paths.push(`<path d="M${startX} ${startY}C${startX} ${startY+curve},${endX} ${endY-curve},${endX} ${endY}"/>`);
-  lineControls.push(`<button class="tree-node-plus tree-line-plus" style="left:${startX}px;top:${startY}px" type="button" data-tree-owner="${escapeHtml(item.node.id)}" data-tree-add-child="${escapeHtml(item.node.id)}" aria-label="Add child" title="Add child">+</button><button class="tree-node-plus tree-line-plus" style="left:${endX}px;top:${endY}px" type="button" data-tree-owner="${escapeHtml(child.id)}" data-tree-add-sibling="${escapeHtml(child.id)}" aria-label="Add sibling" title="Add sibling">+</button>`);
  }
- for(const item of positioned.filter(({node})=>!node.children.length)){
-  const x=item.x+NODE_WIDTH/2,y=item.y+NODE_HEIGHT+15;paths.push(`<path d="M${x} ${item.y+NODE_HEIGHT}L${x} ${y-9}"/>`);
-  lineControls.push(`<button class="tree-node-plus tree-line-plus" style="left:${x}px;top:${item.y+NODE_HEIGHT}px" type="button" data-tree-owner="${escapeHtml(item.node.id)}" data-tree-add-child="${escapeHtml(item.node.id)}" aria-label="Add child" title="Add child">+</button>`);
+ for(const item of positioned){
+  const x=item.x+NODE_WIDTH/2,y=item.y+NODE_HEIGHT;
+  if(!item.node.children.length)paths.push(`<path d="M${x} ${y}L${x} ${y+6}"/>`);
+  lineControls.push(`<button class="tree-node-plus tree-line-plus" style="left:${x}px;top:${y}px" type="button" data-tree-owner="${escapeHtml(item.node.id)}" data-tree-add-child="${escapeHtml(item.node.id)}" aria-label="Add child" title="Add child">+</button>`);
  }
- const nodes=positioned.map(({node,x,y})=>`<div class="tree-diagram-node" data-tree-node="${escapeHtml(node.id)}" data-x="${x}" data-y="${y}" style="left:${x}px;top:${y}px"><div class="tree-node-preview" data-tree-preview="${escapeHtml(node.id)}" tabindex="0" title="Click to edit">${renderText(node.text)}</div><div class="tree-node-editor" data-tree-editor="${escapeHtml(node.id)}" hidden><textarea aria-label="Edit diagram node" data-tree-label="${escapeHtml(node.id)}" rows="2">${escapeHtml(node.text)}</textarea><button type="button" data-tree-done="${escapeHtml(node.id)}">Done</button></div></div>`).join('');
+ const nodes=positioned.map(({node,x,y})=>`<div class="tree-diagram-node" data-tree-node="${escapeHtml(node.id)}" data-x="${x}" data-y="${y}" style="left:${x}px;top:${y}px"><textarea class="tree-node-editor" aria-label="Edit diagram node" data-tree-label="${escapeHtml(node.id)}" rows="4">${escapeHtml(node.text)}</textarea></div>`).join('');
  return `<section class="tree-diagram" data-tree-root="${escapeHtml(root.id)}" aria-label="Editable tree diagram"><div class="tree-diagram-toolbar"><span>Tree diagram</span><button type="button" data-tree-export="${escapeHtml(root.id)}">Save as PNG</button><button type="button" data-tree-toggle="${escapeHtml(root.id)}">Return to outline</button></div><div class="tree-diagram-scroll"><div class="tree-diagram-canvas" style="width:${width}px;height:${height}px"><svg aria-hidden="true" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" class="tree-diagram-connectors">${paths.join('')}</svg>${lineControls.join('')}${nodes}</div></div></section>`;
 }
 
@@ -49,7 +49,7 @@ export async function exportTreeDiagram(section,title='Tree diagram'){
  const width=Number.parseFloat(canvasEl.style.width),height=Number.parseFloat(canvasEl.style.height),nodes=[...section.querySelectorAll('[data-tree-node]')];
  const paths=[...section.querySelectorAll('.tree-diagram-connectors path')].map(path=>`<path d="${path.getAttribute('d')}" fill="none" stroke="#9aaab5" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>`).join('');
  const cards=nodes.map(node=>{
-  const x=Number(node.dataset.x),y=Number(node.dataset.y),editor=node.querySelector('.tree-node-editor'),label=editor&&!editor.hidden?node.querySelector('textarea')?.value||'':node.querySelector('.tree-node-preview')?.innerText||'',lines=wrapLines(label),firstY=y+NODE_HEIGHT/2-(lines.length-1)*9;
+  const x=Number(node.dataset.x),y=Number(node.dataset.y),label=node.querySelector('textarea')?.value||'',lines=wrapLines(label),firstY=y+NODE_HEIGHT/2-(lines.length-1)*9;
   const text=lines.map((line,index)=>`<text x="${x+NODE_WIDTH/2}" y="${firstY+index*18}" text-anchor="middle">${xml(line)}</text>`).join('');
   return `<g><rect x="${x}" y="${y}" width="${NODE_WIDTH}" height="${NODE_HEIGHT}" rx="8" fill="#fff" stroke="#cbd6dd" stroke-width="1.5"/>${text}</g>`;
  }).join('');
