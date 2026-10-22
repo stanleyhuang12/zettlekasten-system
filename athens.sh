@@ -4,7 +4,7 @@ cd "$(dirname "$0")"
 
 mkdir -p .local
 pid_file=.local/server.pid
-log_file=.local/server.log
+log_file=.local/servekr.log
 port=${PORT:-3000}
 
 case "${1:-run}" in

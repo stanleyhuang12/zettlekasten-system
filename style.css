@@ -258,3 +258,73 @@ main{flex:1;min-width:0;display:flex;flex-direction:column}.topbar{height:45px;f
 .dragging-block,.dragging-block *{cursor:grabbing!important;user-select:none!important;-webkit-user-select:none!important}
 .block-dragging{opacity:.4}
 .block-drop-line{position:fixed;z-index:100;height:2px;background:#3986b5;pointer-events:none}
+
+/* A quiet writing surface, with locally bundled IBM Plex Mono. */
+@font-face{font-family:"Writer Mono";src:url('/assets/fonts/IBMPlexMono-Regular.woff2') format('woff2');font-style:normal;font-weight:400;font-display:swap}
+@font-face{font-family:"Writer Mono";src:url('/assets/fonts/IBMPlexMono-Italic.woff2') format('woff2');font-style:italic;font-weight:400;font-display:swap}
+@font-face{font-family:"Writer Mono";src:url('/assets/fonts/IBMPlexMono-Bold.woff2') format('woff2');font-style:normal;font-weight:600 900;font-display:swap}
+.focus-toggle{padding:5px 10px!important;width:auto!important;border:1px solid var(--border)!important;border-radius:4px!important;color:#52616b!important;font-size:12px!important;white-space:nowrap}
+.focus-toggle:hover{background:#f3f5f6!important}
+.writer-tools{display:flex;align-items:center;gap:10px;font-size:11px;font-variant-numeric:tabular-nums}
+.writer-tools>span{min-width:16px;text-align:center;color:#8a8a8a}
+.writer-tools button{width:30px!important;font-size:12px}
+#app.focus-mode{--writer-paper:#fafafa;--writer-ink:#242424;background:var(--writer-paper)}
+#app.focus-mode main,#app.focus-mode .content{background:var(--writer-paper)}
+#app.focus-mode .sidebar,#app.focus-mode>.resize-handle,#app.focus-mode .right-panel,#app.focus-mode .content>.resize-handle{display:none}
+#app.focus-mode .topbar{position:absolute;inset:0 0 auto;z-index:15;height:60px;padding:0 28px;background:linear-gradient(var(--writer-paper) 65%,transparent);opacity:.65;transition:opacity .3s ease}
+#app.focus-mode .breadcrumbs{display:none}
+#app.focus-mode .topbar{justify-content:flex-end}
+#app.focus-mode .topbar-right>*:not(#focus-mode):not(.writer-tools):not(.save-state){display:none}
+#app.focus-mode .topbar .focus-toggle{background:transparent!important;border-color:transparent!important;font-size:11px!important;color:#777!important}
+#app.focus-mode .topbar .focus-toggle:hover{color:var(--writer-ink)!important}
+#app.focus-mode.writer-typing .topbar{opacity:0}
+#app.focus-mode .topbar:hover,#app.focus-mode .topbar:focus-within{opacity:1}
+#app.focus-mode .main-scroll{scrollbar-width:thin;scrollbar-color:#ddd transparent;scroll-behavior:auto;overflow-anchor:none}
+#app.focus-mode .content.with-panel .main-scroll{width:100%;flex:1 1 auto;min-width:0}
+#app.focus-mode .document{font-family:"Writer Mono",ui-monospace,monospace;font-size:var(--writer-size,22px);line-height:1.65;max-width:calc(62ch + 64px);padding:24vh 32px 55vh;margin:0 auto;color:var(--writer-ink);font-kerning:normal;-webkit-font-smoothing:antialiased}
+#app.focus-mode .document h1{font:600 1em/1.65 "Writer Mono",ui-monospace,monospace;letter-spacing:0;color:inherit;margin:0 0 2em;transition:opacity .25s ease}
+#app.focus-mode .block-row{font:inherit;line-height:inherit;min-height:1.65em;margin:0 0 .9em;border:0;border-radius:0;background:transparent;box-shadow:none;transition:opacity .25s ease}
+#app.focus-mode .block-text{padding:0;border:0;background:transparent;box-shadow:none;line-height:inherit;caret-color:#0089d8}
+#app.focus-mode .block-text p{margin:0;line-height:inherit}
+#app.focus-mode .block-text .tiptap{min-height:1.65em;line-height:inherit}
+#app.focus-mode .block-text :is(h1,h2,h3,h4,h5,h6){font-family:inherit;font-size:1em;line-height:inherit;letter-spacing:0;font-weight:600;margin:0;color:inherit}
+#app.focus-mode .block-text :is(ul,ol){padding-left:1.4em;margin:.45em 0}
+#app.focus-mode .block-text ul{list-style:disc}
+#app.focus-mode .block-text ol{list-style:decimal}
+#app.focus-mode .block-text li::marker{color:#a5a5a5}
+#app.focus-mode .block-text pre[data-language]:before{display:none}
+#app.focus-mode .block-text :is(a,.page-link){color:#53636b!important;text-decoration:underline;text-decoration-color:#ccd2d4;text-underline-offset:4px;cursor:pointer}
+#app.focus-mode .block-text a:hover{text-decoration:underline;text-decoration-color:#0089d8;text-underline-offset:4px}
+#app.focus-mode .block-text ::selection{background:#cce9f8}
+#app.focus-mode .block-text:focus-visible{outline:none}
+#app.focus-mode.writer-has-focus .block-row:not(.writer-current),#app.focus-mode.writer-has-focus .document>.page-title-row{opacity:.28}
+#app.focus-mode .block-row.writer-current{opacity:1}
+#app.focus-mode .bullet,#app.focus-mode .fold,#app.focus-mode .add-block,#app.focus-mode .bracket,#app.focus-mode .task-marker,#app.focus-mode .page-link>.icon,#app.focus-mode .page-options,#app.focus-mode .drive-source,#app.focus-mode #toggle-left{display:none}
+@media(max-width:700px){#app.focus-mode .topbar{padding:0 16px;height:48px}#app.focus-mode .document{font-size:min(var(--writer-size,22px),20px);padding:20vh 24px 55vh}#app.focus-mode .document h1{overflow-wrap:anywhere}#app.focus-mode .writer-tools{gap:4px}}
+@media(prefers-reduced-motion:reduce){#app.focus-mode .topbar,#app.focus-mode .block-row,#app.focus-mode .document h1{transition:none}}
+
+/* Keep the document semantics quiet and usable in Writer mode. */
+#app.focus-mode .block-text h1{font-size:1.25em}
+#app.focus-mode .block-text h2{font-size:1.15em}
+#app.focus-mode .block-text h3{font-size:1.07em}
+#app.focus-mode .block-text blockquote{border-left:2px solid #d6d6d4;margin:.6em 0;padding-left:1em;color:#666}
+#app.focus-mode .block-text :not(pre)>code{font:inherit;font-size:.9em;background:#eee;padding:1px 4px;border-radius:3px}
+#app.focus-mode .block-text pre{background:#f0f0ee;border:0;font-size:.85em;line-height:1.6;padding:1em}
+#app.focus-mode .block-text :is(th,td){border-color:#ddd;padding:.4em .65em;font-size:.9em}
+#app.focus-mode .block-text mark{background:#f0ebd6}
+#app.focus-mode .task-check{display:inline-flex;opacity:.65;border-color:#999;vertical-align:baseline;margin-right:.65em}
+#app.focus-mode .block-text:has(>.writer-task-check){display:flex;align-items:baseline;gap:.1em}
+#app.focus-mode .block-text:has(>.writer-task-check)>[data-rich-editor]{flex:1;min-width:0}
+#app.focus-mode .task-body{display:inline}
+#app.focus-mode .references{margin-top:4em;border-top:1px solid #e7e7e5;padding-top:20px;color:#888}
+#app.focus-mode .references h3{font:400 12px/1.6 -apple-system,BlinkMacSystemFont,sans-serif;color:#8a8a8a;margin:0 0 16px}
+#app.focus-mode .references .reference{border-left:1px solid #ddd;padding-left:14px;margin:16px 0}
+#app.focus-mode .references .reference-title{font-size:12px;color:#69767c}
+#app.focus-mode .references .block-row{font-size:14px;opacity:.75!important;margin-bottom:.5em}
+#app.focus-mode.writer-with-panel .right-panel{display:flex;padding-top:60px;background:var(--writer-paper)}
+#app.focus-mode.writer-with-panel .content>.resize-handle{display:block}
+#app.focus-mode .right-panel .document.compact{font-size:14px;padding:24px}
+#app.focus-mode .right-panel .block-row{opacity:1}
+.writer-completion{border-color:#ddd;background:#fafafa;box-shadow:0 4px 20px #0000000a;min-width:200px;max-width:min(340px,calc(100vw - 24px))}
+.writer-completion button{font-size:12px;color:#666}
+.writer-completion button.selected{background:#eef1f2;color:#34434a}

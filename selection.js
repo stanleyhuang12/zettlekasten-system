@@ -74,6 +74,7 @@ export function mountSelection(app,api) {
     if(suppressClick){e.preventDefault();e.stopImmediatePropagation();suppressClick=false;return;}
     const codeRow=codeHandle(e.target);
     if(codeRow){e.preventDefault();e.stopImmediatePropagation();document.activeElement?.blur();selectRange(e.shiftKey&&anchor?anchor:codeRow,codeRow);focusRow(codeRow);return;}
+    if(e.target.closest('a,[data-wiki]')){clear();return;}
     // Preserve the highlighted text when entering rich editing.
     const native=window.getSelection();
     if(native&&!native.isCollapsed&&e.target.closest('.blocks')){

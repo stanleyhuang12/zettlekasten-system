@@ -1,11 +1,14 @@
 import {block,indent} from './model.js';
 import {completionContext,completionItems,insertCompletion,moveSubtree,searchPapers,createPaperTypeahead} from './interactions.js';
+import {Editor,extensions,markdownFor} from './rich.bundle.js';
+import {taskMarker,cycleTask} from './markdown.js';
 
 let active=null;
 export function activeEditor(){return active;}
 export function finishEditor(){active?.finish(false);}
 
 export function mountEditor(el,p,b,api,caret) {
+  if(el.closest('#app.focus-mode'))return mountWriterEditor(el,p,b,api,caret);
   if(active?.el!==el)finishEditor();
   if(el.querySelector('textarea'))return;
   el.replaceChildren();
@@ -58,6 +61,7 @@ export function mountEditor(el,p,b,api,caret) {
     if(e.key==='Enter'&&!e.shiftKey){
       e.preventDefault();api.checkpoint();
       if(!input.value&&b.depth>0){indent(p.blocks,i,-1);redraw();return;}
+      session.finish(false);
       b.text=input.value.slice(0,start);const next=block(input.value.slice(end),p.blocks[i+1]?.depth>b.depth?b.depth+1:b.depth);p.blocks.splice(i+1,0,next);api.expand(b.id);redraw(next.id,0);return;
     }
     if(e.key==='Tab'){e.preventDefault();api.checkpoint();indent(p.blocks,i,e.shiftKey?-1:1);redraw();const focused=document.activeElement;if(focused?.tagName==='TEXTAREA')focused.setSelectionRange(start,end);return;}
@@ -72,4 +76,110 @@ export function mountEditor(el,p,b,api,caret) {
   };
   input.focus();resize();const position=caret===undefined?input.value.length:Math.min(caret,input.value.length);input.setSelectionRange(position,position);
   input.scrollIntoView({block:'nearest'});
+}
+
+let writerCenterFrame=0,writerChromeTimer=0;
+function centerWriter(editor,el){
+ cancelAnimationFrame(writerCenterFrame);
+ writerCenterFrame=requestAnimationFrame(()=>{
+  if(editor.isDestroyed||!editor.state.selection.empty||!el.isConnected)return;
+  const scroll=el.closest('.main-scroll');if(!scroll)return;
+  const bounds=scroll.getBoundingClientRect(),caret=editor.view.coordsAtPos(editor.state.selection.from);
+  const delta=(caret.top+caret.bottom)/2-bounds.top-bounds.height*.46;
+  if(Math.abs(delta)>2)scroll.scrollTop+=delta;
+ });
+}
+function writerActivity(editor,el){
+ const app=el.closest('#app');if(!app)return;
+ app.classList.add('writer-typing');clearTimeout(writerChromeTimer);
+ writerChromeTimer=setTimeout(()=>app.classList.remove('writer-typing'),1800);
+ centerWriter(editor,el);
+}
+// Writer mode edits formatted content while keeping the same Markdown blocks on disk.
+function mountWriterEditor(el,p,b,api,caret){
+ if(active?.el===el){active.editor.commands.focus();return;}
+ finishEditor();
+ const app=el.closest('#app');app.classList.add('writer-has-focus');
+ app.querySelectorAll('.writer-current').forEach(row=>row.classList.remove('writer-current'));
+ el.closest('.block-row').classList.add('writer-current');
+ const task=taskMarker(b.text),prefix=task?b.text.slice(0,task.length):'';
+ const content=task?b.text.slice(task.length):b.text;
+ el.replaceChildren();
+ if(task){const check=document.createElement('button');check.className='task-check writer-task-check'+(task.state==='DONE'?' done':'');check.dataset.task='toggle';check.setAttribute('role','checkbox');check.setAttribute('aria-checked',String(task.state==='DONE'));check.setAttribute('aria-label','Mark task '+(task.state==='DONE'?'incomplete':'complete'));check.textContent=task.state==='DONE'?'✓':'';check.onmousedown=event=>event.preventDefault();el.append(check);}
+ const host=document.createElement('div');host.dataset.richEditor='';el.append(host);
+ let session,popup=null,items=[],selected=0,linkContext=null;
+ const closeSuggestions=()=>{popup?.remove();popup=null;};
+ function chooseLink(index){
+  const item=items[index];if(!item||!linkContext)return;
+  const {from,to}=linkContext;closeSuggestions();linkContext=null;api.checkpoint();
+  if(item.title)api.ensure(item.title);
+  editor.chain().focus().insertContentAt({from,to},{type:'wikiText',attrs:{raw:item.value}}).run();
+ }
+ function suggestLinks(){
+  closeSuggestions();linkContext=null;
+  const {selection}=editor.state;if(!selection.empty||editor.isActive('codeBlock')||editor.isActive('code'))return;
+  const before=selection.$from.parent.textBetween(0,selection.$from.parentOffset,'\n','\ufffc');
+  const context=completionContext(before,before.length);if(context?.kind!=='page')return;
+  linkContext={from:selection.from-before.length+context.start,to:selection.from};
+  items=completionItems(context,api.pages());selected=Math.max(0,Math.min(selected,items.length-1));if(!items.length)return;
+  popup=document.createElement('div');popup.className='completion writer-completion';popup.setAttribute('role','listbox');popup.setAttribute('aria-label','Link a page');
+  items.forEach((item,i)=>{const option=document.createElement('button');option.type='button';option.setAttribute('role','option');option.setAttribute('aria-selected',String(i===selected));option.classList.toggle('selected',i===selected);option.textContent=item.label;option.onmousedown=e=>e.preventDefault();option.onclick=e=>{e.stopPropagation();chooseLink(i);};popup.append(option);});
+  document.body.append(popup);const bounds=editor.view.coordsAtPos(selection.from);
+  popup.style.left=Math.max(12,Math.min(bounds.left,innerWidth-popup.offsetWidth-12))+'px';popup.style.top=Math.max(8,Math.min(bounds.bottom+6,innerHeight-popup.offsetHeight-8))+'px';
+ }
+ const commit=()=>{b.text=prefix+markdownFor(editor);api.save();};
+ const redraw=(id,position)=>{api.render();api.focus(id,p.id,position);};
+ const editor=new Editor({element:host,extensions:extensions({writer:true}),content,contentType:'markdown',
+  editorProps:{attributes:{'data-rich-editor':'','aria-label':'Write paragraph',role:'textbox','aria-multiline':'true'},handleScrollToSelection:()=>true,
+   handleDOMEvents:{mousedown(view,event){
+    const link=event.target.closest('a[href]');if(!link||event.button!==0)return false;
+    event.preventDefault();event.stopPropagation();
+    const raw=link.dataset.wiki,title=link.dataset.link,href=link.getAttribute('href');
+    if(raw&&event.altKey){
+     const at=view.posAtDOM(link,0),pos=[at,at-1].find(pos=>pos>=0&&view.state.doc.nodeAt(pos)?.type.name==='wikiText');
+     if(pos!==undefined){const start=pos+raw.indexOf('[[')+2,label=/\[\[([^\]]+)\]\]/.exec(raw)?.[1]||'';editor.chain().focus().insertContentAt({from:pos,to:pos+1},{type:'text',text:raw}).setTextSelection({from:start,to:start+label.length}).run();}
+    }else if(title)api.openLink(title,event.shiftKey);
+    else if(/^(https?:\/\/|mailto:)/i.test(href))window.open(href,'_blank','noopener,noreferrer');
+    return true;
+   }},
+   handleKeyDown(view,event){
+   if(event.isComposing)return false;
+   if(popup&&['ArrowUp','ArrowDown','Enter','Tab','Escape'].includes(event.key)){
+    event.preventDefault();event.stopPropagation();if(event.key==='Escape'){closeSuggestions();return true;}if(event.key==='Enter'||event.key==='Tab'){chooseLink(selected);return true;}selected=(selected+(event.key==='ArrowDown'?1:-1)+items.length)%items.length;suggestLinks();return true;
+   }
+   const {selection}=view.state,i=p.blocks.indexOf(b);
+   if((event.metaKey||event.ctrlKey)&&event.key==='Enter'){event.preventDefault();api.checkpoint();session.finish(false);b.text=cycleTask(b.text);api.save();redraw(b.id,1);return true;}
+   const structured=['bulletList','orderedList','taskList','blockquote','table','codeBlock'].some(type=>editor.isActive(type));
+   if(structured&&(event.key==='Enter'||event.key==='Backspace'))return false;
+   if(['ArrowUp','ArrowDown'].includes(event.key)&&selection.empty&&!event.shiftKey&&!event.metaKey&&!event.ctrlKey&&!event.altKey){
+    const up=event.key==='ArrowUp';
+    if(view.endOfTextblock(up?'up':'down')){
+     const next=p.blocks[i+(up?-1:1)];
+     if(next&&!next.learning&&!next.pdfQuote){event.preventDefault();redraw(next.id,up?Infinity:1);return true;}
+    }
+   }
+   if(event.key==='Escape'){event.preventDefault();session.finish(true);el.focus({preventScroll:true});return true;}
+   if(event.key==='Enter'&&!event.shiftKey&&!event.metaKey&&!event.ctrlKey&&!view.state.selection.$from.parent.type.spec.code){
+    event.preventDefault();api.checkpoint();
+    const left=markdownFor(editor,view.state.doc.cut(0,selection.from)),right=markdownFor(editor,view.state.doc.cut(selection.to));
+    session.finish(false);b.text=prefix+left;const next=block(right,b.depth);p.blocks.splice(i+1,0,next);api.expand(b.id);api.save();redraw(next.id,1);return true;
+   }
+   if(event.key==='Backspace'&&selection.empty&&selection.from===1&&i>0){
+    event.preventDefault();api.checkpoint();commit();const previous=p.blocks[i-1];previous.text+='\n'+b.text;p.blocks.splice(i,1);api.expand(previous.id);api.save();redraw(previous.id,Infinity);return true;
+   }
+   return false;
+  }},
+  onUpdate(){selected=0;api.checkpoint(false);commit();writerActivity(editor,el);suggestLinks();},
+  onSelectionUpdate(){centerWriter(editor,el);suggestLinks();},
+  onBlur(){if(active===session)session.finish(true);}
+ });
+ host.athensEditor=editor;editor.view.dom.athensEditor=editor;
+ session={el,editor,pendingLink:()=>null,finish(display=false){if(active!==session)return;active=null;closeSuggestions();cancelAnimationFrame(writerCenterFrame);clearTimeout(writerChromeTimer);app.classList.remove('writer-has-focus','writer-typing');commit();api.finishTyping();editor.destroy();if(el.isConnected)api.display(el,b);}};
+ active=session;
+ // Source offsets differ from formatted document positions; coordinate clicks place the caret precisely.
+ const coords=caret?.coords,position=coords?editor.view.posAtCoords(coords)?.pos:typeof caret==='number'?caret:undefined;
+ editor.commands.focus(position===Infinity?'end':typeof position==='number'?Math.max(1,Math.min(position,editor.state.doc.content.size-1)):'end',{scrollIntoView:false});
+ editor.view.focus();
+ centerWriter(editor,el);
+ document.fonts.ready.then(()=>centerWriter(editor,el));
 }

@@ -15,6 +15,10 @@ const types = {'.html':'text/html','.css':'text/css','.js':'text/javascript','.s
 http.createServer(async (req,res) => {
   try {
     const pathname = decodeURIComponent(new URL(req.url,'http://localhost').pathname);
+    if(/^\/assets\/fonts\/IBMPlexMono-(?:Regular|Italic|Bold)\.woff2$/.test(pathname)){
+      const body=await readFile(path.join(root,'assets/fonts',path.basename(pathname)));
+      res.writeHead(200,{'Content-Type':'font/woff2','Cache-Control':'public, max-age=86400','X-Content-Type-Options':'nosniff'});res.end(body);return;
+    }
     // Public, fixed runtime assets only. CORS lets the opaque learning sandbox load CPython.
     if(/^\/runtime\/pyodide\/(?:pyodide\.mjs|pyodide\.asm\.mjs|pyodide\.asm\.wasm|python_stdlib\.zip|pyodide-lock\.json)$/.test(pathname)){
       const file=path.basename(pathname),body=await readFile(path.join(root,'node_modules/pyodide',file));

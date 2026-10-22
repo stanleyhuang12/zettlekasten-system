@@ -69,7 +69,15 @@ const InlineMath=Node.create({name:'inlineMath',inline:true,group:'inline',atom:
   parseMarkdown:token=>({type:'inlineMath',attrs:{formula:token.formula}}),
   renderMarkdown:node=>`$${node.attrs.formula}$`
 });
-export function extensions(){return [StarterKit.configure({codeBlock:false,undoRedo:false,trailingNode:false,underline:false,link:{openOnClick:false,autolink:true,protocols:['https','http','mailto']}}),FencedCode,LogseqHighlight,InlineMath,WikiText,TableKit,Image.configure({allowBase64:false}),TaskList,TaskItem.configure({nested:true}),Markdown.configure({markedOptions:{gfm:true,breaks:true}})];}
+export function extensions({writer=false}={}){
+ const wiki=writer?WikiText.extend({
+  parseHTML(){return ['a','span'].map(tag=>({tag:tag+'[data-wiki]',getAttrs:el=>({raw:el.getAttribute('data-wiki')})}));},
+  parseMarkdown:token=>({type:'wikiText',attrs:{raw:token.raw}}),
+  renderHTML({node}){const alias=/^\[([^\]]+)\]\(/.exec(node.attrs.raw),title=/\[\[([^\]]+)\]\]/.exec(node.attrs.raw);return ['a',{'data-wiki':node.attrs.raw,'data-link':title?.[1],href:'#',class:'page-link',title:title?.[1]},alias?.[1]||title?.[1]||node.attrs.raw];},
+  addInputRules(){return [new InputRule({find:/(?:--|@)?\[\[([^\]\n]+)\]\]$/,handler:({state,range,match})=>{if(state.selection.$from.parent.type.spec.code||state.selection.$from.marks().some(mark=>mark.type.name==='code'))return null;state.tr.replaceWith(range.from,range.to,this.type.create({raw:match[0]}));}})];}
+ }):WikiText;
+ return [StarterKit.configure({codeBlock:false,undoRedo:false,trailingNode:false,underline:false,link:{openOnClick:false,autolink:true,protocols:['https','http','mailto']}}),FencedCode,LogseqHighlight,InlineMath,wiki,TableKit,Image.configure({allowBase64:false}),TaskList,TaskItem.configure({nested:true}),Markdown.configure({markedOptions:{gfm:true,breaks:true}})];
+}
 
 // Wiki links are ordinary editable text, but must not be backslash-escaped when
 // Markdown is saved. Protect them only in the JSON passed to the serializer.
