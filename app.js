@@ -6,7 +6,7 @@ import {mountPDFReaders,disposePDFReader,revealPDFQuote} from './pdf-reader.js';
 import {resolveArticle,safePDF} from './article-reader.js';
 import {shortcutSettings,shortcutsHTML,bindShortcuts,pinButtonHTML,openPinPicker,pageOptionsHTML,bindPageOptions} from './shortcuts.js';
 import {createMarkdown,taskMarker,toggleTask} from './markdown.js';
-import {mountSelection} from './selection.js';
+import {mountSelection} from './selection.js?v=20261027-writer-selection';
 import {tags,scholarURL,referenceIndex,referenceColor,syncPeople,syncLinkedPages} from './tags.js';
 import {mergeLogseq} from './logseq.js';
 import {graphHTML, mountGraph} from './graph.js';
@@ -16,7 +16,7 @@ import {openGoogleDrive} from './google-drive.js';
 import {resizeHandle,bindResizers,bindPanelDrag} from './resize.js';
 import {openGitHub} from './github.js';
 let githubConnected=false;
-import {mountEditor,finishEditor,activeEditor} from './editor.js?v=20261003-caret-focus';
+import {mountEditor,finishEditor,activeEditor} from './editor.js?v=20261027-writer-selection';
 import {uid,block,links,dailyTitle,dailyPages,pageIconName,backlinks,indent,validData} from './model.js';
 let searchIndex=0,returnFocus=null,activePane=false,activePanelId=null,activeReference=null;
 const undoStack=[],redoStack=[];let lastTyped=0;
@@ -126,7 +126,7 @@ function cacheSyncBase(value){
 }
 function syncViews(){
  references=referenceIndex(data.pages);
- for(const row of app.querySelectorAll('.block-row')){const b=data.pages.find(p=>p.id===row.dataset.page)?.blocks.find(b=>b.id===row.dataset.block),el=row.querySelector('[data-edit]');if(b&&el&&!el.querySelector('[data-rich-editor],textarea')){const html=formatted(b.text)||'';if(el.innerHTML!==html)el.innerHTML=html;}}
+ for(const row of app.querySelectorAll('.block-row')){const b=data.pages.find(p=>p.id===row.dataset.page)?.blocks.find(b=>b.id===row.dataset.block),el=row.querySelector('[data-edit]'),shown=b?.blockRef?resolveBlockReference(b.blockRef)?.block:b;if(b&&el&&!el.querySelector('[data-rich-editor],textarea')){const html=formatted(shown?.text||'')||'';if(el.innerHTML!==html)el.innerHTML=html;}}
  for(const doc of app.querySelectorAll('.document[data-document]')){const p=data.pages.find(p=>p.id===doc.dataset.document);if(p){const el=doc.querySelector('.references'),html=referenceHTML(p);if(el&&el.outerHTML!==html){
  const editing=el.querySelector('[data-rich-editor],textarea')?.closest('[data-reference]');
  if(!editing)el.outerHTML=html;
@@ -225,6 +225,7 @@ app.addEventListener('contextmenu',event=>{
  const p=data.pages.find(page=>page.id===row.dataset.page),b=p?.blocks.find(block=>block.id===row.dataset.block);if(!b||b.pdfQuote||b.learning)return;
  event.preventDefault();document.querySelector('.tree-context-menu')?.hidePopover();
  const menu=document.createElement('div');menu.className='page-options-menu tree-context-menu';menu.setAttribute('popover','manual');menu.setAttribute('role','menu');menu.setAttribute('aria-label','Bullet actions');
+ const reference=document.createElement('button');reference.type='button';reference.setAttribute('role','menuitem');reference.textContent='Copy block reference';reference.onclick=()=>{menu.hidePopover();selection.copyReference(row);};menu.append(reference);
  const action=document.createElement('button');action.type='button';action.setAttribute('role','menuitem');action.textContent=b.treeDiagram?'Return to outline':'Generate tiling tree';action.onclick=()=>{menu.hidePopover();finishEditor();checkpoint();if(b.treeDiagram)delete b.treeDiagram;else b.treeDiagram=true;app.classList.remove('writer-has-focus','writer-typing');app.querySelectorAll('.writer-current').forEach(node=>node.classList.remove('writer-current'));save();render();};menu.append(action);
  const events=new AbortController();menu.addEventListener('toggle',()=>{if(!menu.matches(':popover-open')){events.abort();menu.remove();}});
  document.addEventListener('pointerdown',click=>{if(!menu.contains(click.target))menu.hidePopover();},{signal:events.signal});
@@ -236,6 +237,14 @@ const renderMarkdown=createMarkdown((title,prefix)=>{const count=refsFor(title).
 function formatted(text){const task=taskMarker(text);if(task)return `<button class="task-check ${task.state==='DONE'?'done':''}" data-task="toggle" role="checkbox" aria-checked="${String(task.state==='DONE')}" aria-label="Mark task ${task.state==='DONE'?'incomplete':'complete'}">${task.state==='DONE'?'✓':''}</button><span class="task-marker">${task.state}</span> <div class="task-body ${task.state==='DONE'?'task-done':''}">${renderMarkdown(text.slice(task.length))}</div>`;return renderMarkdown(text);}
 function diagramTextHTML(text){const task=taskMarker(text);return `${task?`<span class="tree-task-preview ${task.state==='DONE'?'done':''}" aria-label="${task.state}">${task.state==='DONE'?'✓':'○'}</span> `:''}${renderMarkdown(task?text.slice(task.length):text)}`;}
 
+function resolveBlockReference(ref,seen=new Set()){
+ if(!ref||seen.has(`${ref.pageId}:${ref.blockId}`))return null;
+ seen.add(`${ref.pageId}:${ref.blockId}`);
+ const sourcePage=data.pages.find(p=>p.id===ref.pageId),sourceBlock=sourcePage?.blocks.find(b=>b.id===ref.blockId);
+ if(!sourceBlock)return null;
+ return sourceBlock.blockRef?resolveBlockReference(sourceBlock.blockRef,seen):{page:sourcePage,block:sourceBlock};
+}
+
 function pdfQuoteHTML(p,b){return `<button type="button" class="pdf-quote-reference" data-pdf-reference="${b.id}" data-source-page="${p.id}" aria-label="Show quoted passage on PDF page ${b.pdfQuote.page}"><blockquote>${esc(b.pdfQuote.text)}</blockquote><span class="pdf-reference-label">p. ${b.pdfQuote.page} ↗</span></button>`;}
 async function showPDFReference(button){
  const p=data.pages.find(p=>p.id===button.dataset.sourcePage),b=p?.blocks.find(b=>b.id===button.dataset.pdfReference);if(!b?.pdfQuote)return;
@@ -244,8 +253,10 @@ async function showPDFReference(button){
  const reader=app.querySelector(`[data-reader="${p.id}"] [data-pdf-url]`);if(reader)await revealPDFQuote(reader,quote);
 }
 function blockRowHTML(p,b,depth=b.depth,reference=false,child=p.blocks[p.blocks.indexOf(b)+1]?.depth>b.depth){
- const content=b.treeDiagram?treeDiagramHTML(p,b,esc,diagramTextHTML):b.learning?`<div class="block-text inline-learn-container" data-inline-learning="${b.id}" data-learning-page="${p.id}"></div>`:b.pdfQuote?`<div class="block-text pdf-quote-readonly">${pdfQuoteHTML(p,b)}</div>`:`<div class="block-text" tabindex="0" data-edit="${b.id}">${formatted(b.text)||''}</div>`;
- return `<div class="block-row${reference?' reference-text':''}" style="--depth:${depth}" data-block="${b.id}" data-page="${p.id}"><button class="fold ${child?'has-child':''}" data-fold="${b.id}" title="Collapse children">${collapsed.has(b.id)?'›':'⌄'}</button><button class="bullet" aria-label="Drag to move block" title="Drag to move · ${b.learning?'Select code block':child?'Collapse children':'Edit block'}" data-bullet="${b.id}">•</button>${content}</div>`;
+ const source=resolveBlockReference(b.blockRef),shown=source?.block||b;
+ const content=shown.treeDiagram?treeDiagramHTML(source?.page||p,shown,esc,diagramTextHTML):shown.learning?`<div class="block-text inline-learn-container" data-inline-learning="${shown.id}" data-learning-page="${source?.page.id||p.id}"></div>`:shown.pdfQuote?`<div class="block-text pdf-quote-readonly">${pdfQuoteHTML(source?.page||p,shown)}</div>`:`<div class="block-text" tabindex="0" data-edit="${b.id}">${formatted(shown.text)||''}</div>`;
+ const origin=source?`<button class="block-reference-origin" type="button" data-block-reference-origin="${b.id}" data-origin-page="${source.page.id}" data-origin-block="${source.block.id}" title="Open original block on ${esc(source.page.title)}" aria-label="Open original block">↗</button>`:'';
+ return `<div class="block-row${reference?' reference-text':''}${source?' block-reference':''}" style="--depth:${depth}" data-block="${b.id}" data-page="${p.id}"><button class="fold ${child?'has-child':''}" data-fold="${b.id}" title="Collapse children">${collapsed.has(b.id)?'›':'⌄'}</button><button class="bullet" aria-label="Drag to move block" title="Drag to move · ${shown.learning?'Select code block':child?'Collapse children':'Edit block'}" data-bullet="${b.id}">•</button>${origin}${content}</div>`;
 }
 function outlineHTML(p,entries,base=0,reference=false){
  // Empty source blocks are useful editing targets, but appear as stray bullets in excerpts.
@@ -256,9 +267,13 @@ function outlineHTML(p,entries,base=0,reference=false){
 function blocksHTML(p,compact=false){return outlineHTML(p,p.blocks)+`<button class="add-block" data-add="${p.id}" aria-label="Start writing a new block">+</button>`;}
 function referenceHTML(p){
  const refs=refsFor(p.title);
+ const unlinked=data.pages.flatMap(page=>page.id===p.id?[]:page.blocks
+  .filter(b=>b.text.toLocaleLowerCase().includes(p.title.toLocaleLowerCase())&&!links(b.text).some(title=>title.toLocaleLowerCase()===p.title.toLocaleLowerCase()))
+  .map(block=>({page,block})));
  const excerpt=r=>{const start=r.page.blocks.indexOf(r.block);let end=start+1;while(end<r.page.blocks.length&&r.page.blocks[end].depth>r.block.depth)end++;
   return `<div class="blocks reference-blocks">${outlineHTML(r.page,r.page.blocks.slice(start,end),r.block.depth,true)}</div>`;};
- return `<section class="references"${refs.length?'':' hidden'}><h3>${refs.length} linked reference${refs.length===1?'':'s'} <span>⌄</span></h3>${refs.map(r=>`<div class="reference" data-reference="${r.block.id}"><button class="reference-title" data-open="${r.page.id}">${esc(r.page.title)} <span>↗</span></button>${excerpt(r)}</div>`).join('')}</section>`;
+ const group=(items,label)=>items.length?`<h3>${label} <span>⌄</span></h3>${items.map(r=>`<div class="reference" data-reference="${r.block.id}"><button class="reference-title" data-open="${r.page.id}">${esc(r.page.title)} <span>↗</span></button>${excerpt(r)}</div>`).join('')}`:'';
+ return `<section class="references"${refs.length||unlinked.length?'':' hidden'}>${group(refs,`Linked reference${refs.length===1?'':'s'}`)}${group(unlinked,`Unlinked reference${unlinked.length===1?'':'s'}`)}</section>`;
 }
 function syncSidebar(){
  const hidden=!!data.sidebarHidden;
@@ -351,7 +366,9 @@ function openLearning(id=current,blockId){
  save();render();queueMicrotask(()=>app.querySelector(`[data-inline-learning="${b.id}"]`)?.scrollIntoView({block:'nearest'}));
 }
 
-function edit(el,caret){if(!el)return;activePane=!!el.closest('.right-panel');activePanelId=el.closest('[data-page-panel]')?.dataset.pagePanel||null;activeReference=el.closest('[data-reference]')?.dataset.reference||null;const row=el.closest('.block-row'),p=data.pages.find(p=>p.id===row.dataset.page),b=p.blocks.find(b=>b.id===row.dataset.block);if(b.pdfQuote||b.learning)return;mountEditor(el,p,b,{checkpoint,finishTyping:()=>lastTyped=0,save:scheduleSave,render,focus:focusBlock,ensure,openLink:(title,panel=false)=>open(ensure(title).id,panel),pages:()=>data.pages,learning:openLearning,expand:id=>collapsed.delete(id),display:(el,b)=>{syncPeople(data);save();el.innerHTML=formatted(b.text)||'';queueMicrotask(syncViews);}},caret);}
+function edit(el,caret){if(!el)return;activePane=!!el.closest('.right-panel');activePanelId=el.closest('[data-page-panel]')?.dataset.pagePanel||null;activeReference=el.closest('[data-reference]')?.dataset.reference||null;const row=el.closest('.block-row'),p=data.pages.find(p=>p.id===row.dataset.page),viewBlock=p?.blocks.find(b=>b.id===row.dataset.block);if(!viewBlock)return;const source=resolveBlockReference(viewBlock.blockRef),editorPage=source?.page||p,b=source?.block||viewBlock;if(b.pdfQuote||b.learning)return;
+ const focus=(id,pid,position)=>{if(source&&id===b.id&&pid===editorPage.id){const scope=activePane?app.querySelector(`[data-page-panel="${activePanelId}"]`):document.querySelector('.main-scroll'),target=scope?.querySelector(`[data-page="${p.id}"] [data-block="${viewBlock.id}"] [data-edit]`);if(target){edit(target,position);return;}}focusBlock(id,pid,position);};
+ mountEditor(el,editorPage,b,{checkpoint,finishTyping:()=>lastTyped=0,save:scheduleSave,render,focus,ensure,openLink:(title,panel=false)=>open(ensure(title).id,panel),pages:()=>data.pages,learning:openLearning,expand:id=>collapsed.delete(id),display:(el,b)=>{syncPeople(data);save();el.innerHTML=formatted(b.text)||'';queueMicrotask(syncViews);}},caret);}
 function focusBlock(id,pid,caret){
  let scope=activePane?app.querySelector(`[data-page-panel="${activePanelId}"]`):document.querySelector('.main-scroll');
  const selector=`[data-page="${pid}"] [data-edit="${id}"]`;
@@ -367,7 +384,8 @@ bindSearch();
 app.onkeydown=e=>{if(e.target.matches('[data-edit]')&&e.key==='Enter'){e.preventDefault();edit(e.target);}};}
 function bindSearch(){const q=document.querySelector('#query');if(q){highlightSearch();q.oninput=()=>{query=q.value;searchIndex=0;document.querySelector('.search-results').innerHTML=searchResultsHTML();highlightSearch();};q.onkeydown=e=>{if(['ArrowDown','ArrowUp'].includes(e.key)){e.preventDefault();const count=document.querySelectorAll('.search-results [role=option]').length;if(count){searchIndex=(searchIndex+(e.key==='ArrowDown'?1:-1)+count)%count;highlightSearch();}}if(e.key==='Enter'){e.preventDefault();const selected=document.querySelectorAll('.search-results [role=option]')[searchIndex];if(selected?.dataset.focusMode){toggleWriterMode();}else if(selected?.dataset.open)open(selected.dataset.open,e.shiftKey);else if(selected?.dataset.create){checkpoint();open(ensure(query.trim()).id,e.shiftKey);}}};document.querySelector('.search-modal').onkeydown=e=>{if(e.key==='Tab'){const elements=[...document.querySelectorAll('.search-modal input,.search-modal button')];const index=elements.indexOf(document.activeElement);e.preventDefault();elements[(index+(e.shiftKey?-1:1)+elements.length)%elements.length]?.focus();}};document.querySelector('.modal-backdrop').onclick=e=>{if(e.target.classList.contains('modal-backdrop'))closeSearch();};}}
 document.addEventListener('keydown',e=>{if(e.target.closest?.('.learn-dialog,[data-inline-learning]'))return;if((e.metaKey||e.ctrlKey)&&e.key.toLowerCase()==='k'){e.preventDefault();if(!e.repeat){if(modal)closeSearch();else search();}}if(e.key==='Escape'&&modal){e.preventDefault();closeSearch();}else if(e.key==='Escape'&&menu){menu=false;render();}else if(e.key==='Escape'&&writerActive()){e.preventDefault();toggleWriterMode();}if((e.metaKey||e.ctrlKey)&&e.key.toLowerCase()==='z'&&!modal){e.preventDefault();restoreEdit(e.shiftKey?1:-1);}});
-const selection=mountSelection(app,{page:id=>data.pages.find(p=>p.id===id),checkpoint,save,render,emptyBlock:block,format:formatted,editSelection:(el,start,end)=>edit(el,{textOffset:start,textEnd:end}),focus:(id,pid,pane)=>{activePane=pane;focusBlock(id,pid,0);}});
+const selection=mountSelection(app,{page:id=>data.pages.find(p=>p.id===id),blockReference:(pid,bid)=>{const page=data.pages.find(p=>p.id===pid),block=page?.blocks.find(b=>b.id===bid);if(!block)return null;const source=resolveBlockReference(block.blockRef)||{page,block};return {pageId:source.page.id,blockId:source.block.id,pageTitle:source.page.title,text:source.block.text};},checkpoint,save,render,emptyBlock:block,format:formatted,editSelection:(el,start,end)=>edit(el,{textOffset:start,textEnd:end}),focus:(id,pid,pane)=>{activePane=pane;focusBlock(id,pid,0);}});
+app.addEventListener('click',e=>{const origin=e.target.closest?.('[data-block-reference-origin]');if(!origin)return;e.preventDefault();e.stopImmediatePropagation();const {originPage,originBlock}=origin.dataset;open(originPage,e.shiftKey);requestAnimationFrame(()=>{const scope=e.shiftKey?app.querySelector(`[data-page-panel="${originPage}"]`):document.querySelector('.main-scroll'),target=scope?.querySelector(`[data-page="${originPage}"] [data-block="${originBlock}"]`);target?.scrollIntoView({block:'center'});target?.classList.add('block-reference-highlight');setTimeout(()=>target?.classList.remove('block-reference-highlight'),900);});},true);
 async function importFoundLogseq(){try{const response=await fetch('/api/logseq-import',{headers:{'X-Athens-Import':'1'}});if(response.status===404)return;if(!response.ok)throw Error('Could not read the staged Logseq import.');const bundle=await response.json();if(!validData(bundle))throw Error('Invalid Logseq import.');const before=JSON.stringify(data);const candidate=structuredClone(data);const result=mergeLogseq(candidate,bundle);if(result.added||result.merged){localStorage.setItem('athens.before-logseq-import',before);localStorage.setItem(key,JSON.stringify(candidate));data=candidate;toast(`Imported Logseq: ${result.added} pages added, ${result.merged} pages merged.`);}else data=candidate;}catch(error){toast('Logseq import was not saved: '+error.message);}}
 let syncBase=null,syncBusy=false,syncReady=false,syncFailed=false;
 try{const saved=JSON.parse(localStorage.getItem('athens.sync-base.v1'));if(validData(saved))syncBase=saved;}catch{}

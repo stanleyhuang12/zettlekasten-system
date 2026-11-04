@@ -7,6 +7,12 @@ let active=null;
 export function activeEditor(){return active;}
 export function finishEditor(){active?.finish(false);}
 
+function mergeBlockIntoPrevious(blocks,index,previous){
+ const current=blocks[index],delta=previous.depth-current.depth;
+ for(let i=index+1;i<blocks.length&&blocks[i].depth>current.depth;i++)blocks[i].depth=Math.max(0,blocks[i].depth+delta);
+ blocks.splice(index,1);
+}
+
 export function mountEditor(el,p,b,api,caret) {
   if(el.closest('#app.focus-mode'))return mountWriterEditor(el,p,b,api,caret);
   if(active?.el!==el)finishEditor();
@@ -67,7 +73,7 @@ export function mountEditor(el,p,b,api,caret) {
     if(e.key==='Tab'){e.preventDefault();api.checkpoint();indent(p.blocks,i,e.shiftKey?-1:1);redraw();const focused=document.activeElement;if(focused?.tagName==='TEXTAREA')focused.setSelectionRange(start,end);return;}
     if(e.key==='Backspace'&&collapsed&&start===0){
       if(b.depth>0){e.preventDefault();api.checkpoint();indent(p.blocks,i,-1);redraw();return;}
-      if(i>0){e.preventDefault();api.checkpoint();const previous=p.blocks[i-1],position=previous.text.length;previous.text+=b.text;p.blocks.splice(i,1);api.expand(previous.id);redraw(previous.id,position);return;}
+      if(i>0){e.preventDefault();api.checkpoint();const previous=p.blocks[i-1],position=previous.text.length;previous.text+=b.text;mergeBlockIntoPrevious(p.blocks,i,previous);api.expand(previous.id);redraw(previous.id,position);return;}
     }
     if(['ArrowUp','ArrowDown'].includes(e.key)&&!e.shiftKey&&!e.altKey&&!e.metaKey&&!e.ctrlKey&&collapsed&&((e.key==='ArrowUp'&&start===0)||(e.key==='ArrowDown'&&end===input.value.length))){
       const rows=[...el.closest('.blocks').querySelectorAll('[data-edit]')],at=rows.indexOf(el),target=rows[at+(e.key==='ArrowUp'?-1:1)];if(target){e.preventDefault();input.blur();api.focus(target.dataset.edit,p.id,e.key==='ArrowUp'?Infinity:0);}return;
@@ -148,6 +154,16 @@ function mountWriterEditor(el,p,b,api,caret){
     event.preventDefault();event.stopPropagation();if(event.key==='Escape'){closeSuggestions();return true;}if(event.key==='Enter'||event.key==='Tab'){chooseLink(selected);return true;}selected=(selected+(event.key==='ArrowDown'?1:-1)+items.length)%items.length;suggestLinks();return true;
    }
    const {selection}=view.state,i=p.blocks.indexOf(b);
+   if(event.key==='Tab'){
+    event.preventDefault();
+    const position=prefix.length+markdownFor(editor,view.state.doc.cut(0,selection.from)).length;
+    api.checkpoint();
+    session.finish(false);
+    indent(p.blocks,i,event.shiftKey?-1:1);
+    api.save();
+    redraw(b.id,position);
+    return true;
+   }
    if((event.metaKey||event.ctrlKey)&&event.key==='Enter'){event.preventDefault();api.checkpoint();session.finish(false);b.text=cycleTask(b.text);api.save();redraw(b.id,1);return true;}
    const structured=['bulletList','orderedList','taskList','blockquote','table','codeBlock'].some(type=>editor.isActive(type));
    if(structured&&(event.key==='Enter'||event.key==='Backspace'))return false;
@@ -165,7 +181,12 @@ function mountWriterEditor(el,p,b,api,caret){
     session.finish(false);b.text=prefix+left;const next=block(right,b.depth);p.blocks.splice(i+1,0,next);api.expand(b.id);api.save();redraw(next.id,1);return true;
    }
    if(event.key==='Backspace'&&selection.empty&&selection.from===1&&i>0){
-    event.preventDefault();api.checkpoint();commit();const previous=p.blocks[i-1];previous.text+='\n'+b.text;p.blocks.splice(i,1);api.expand(previous.id);api.save();redraw(previous.id,Infinity);return true;
+    event.preventDefault();api.checkpoint();commit();const previous=p.blocks[i-1];
+    // Removing an empty Writer block should remove the block, not turn it into
+    // a trailing hard break on the previous block. That break makes the blank
+    // line appear to come back after the editor redraws.
+    if(b.text.trim())previous.text+='\n'+b.text;
+    mergeBlockIntoPrevious(p.blocks,i,previous);api.expand(previous.id);api.save();redraw(previous.id,Infinity);return true;
    }
    return false;
   }},
