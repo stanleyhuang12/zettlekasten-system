@@ -3,7 +3,7 @@ import {highlightCode,renderMath} from './rich.bundle.js';
 
 export const escapeHTML = value => String(value).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 export function safeURL(href) {
-  return /^(https?:\/\/|mailto:)/i.test(href) || /^\/api\/logseq-assets\/[a-f0-9]+\.[a-z]+$/.test(href);
+  return /^(https?:\/\/|mailto:)/i.test(href) || /^\/api\/(?:logseq-assets\/[a-f0-9]+\.[a-z]+|images\/[a-f0-9]{32}\.(?:png|jpg|gif|webp))$/.test(href);
 }
 
 // Only parser-generated HTML is emitted. Notes never execute raw HTML or unsafe URLs.
@@ -22,7 +22,8 @@ export function createMarkdown(renderPageLink) {
       return `<a class="page-link" href="${escapeHTML(href)}" target="_blank" rel="noopener noreferrer"${title?` title="${escapeHTML(title)}"`:''}>${label}</a>`;
     },
     image({href,text}) {
-      // Keep attachments as explicit links instead of loading remote images on view.
+      if(/^\/api\/images\//.test(href))return `<img class="note-image" src="${escapeHTML(href)}" alt="${escapeHTML(text||'')}">`;
+      // Keep remote attachments as explicit links instead of loading them on view.
       return safeURL(href)?`<a class="page-link" href="${escapeHTML(href)}" target="_blank" rel="noopener noreferrer">${escapeHTML(text||'Image')} ↗</a>`:escapeHTML(text);
     }
   },extensions:[{

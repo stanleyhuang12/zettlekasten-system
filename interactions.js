@@ -20,6 +20,7 @@ export function completionItems(context, pages) {
     {label:'Heading 2', detail:'Medium heading', value:'## '},
     {label:'Heading 3', detail:'Small heading', value:'### '},
     {label:'Quote', detail:'Block quote', value:'> '},
+    {label:'Image', detail:'Choose an image to insert', value:'', action:'image'},
     {label:'Code block', detail:'Fenced code', value:'```\n\n```'},
     {label:'Today', detail:'Link to today’s daily note', value:`[[${dailyTitle()}]]`},
     {label:'Current time', detail:'Insert the current time', value:new Date().toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'})},

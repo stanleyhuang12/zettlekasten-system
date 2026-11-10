@@ -225,6 +225,21 @@ app.addEventListener('contextmenu',event=>{
  const p=data.pages.find(page=>page.id===row.dataset.page),b=p?.blocks.find(block=>block.id===row.dataset.block);if(!b||b.pdfQuote||b.learning)return;
  event.preventDefault();document.querySelector('.tree-context-menu')?.hidePopover();
  const menu=document.createElement('div');menu.className='page-options-menu tree-context-menu';menu.setAttribute('popover','manual');menu.setAttribute('role','menu');menu.setAttribute('aria-label','Bullet actions');
+ const copyBlock=async(withMarkdown)=>{
+  const task=taskMarker(b.text),source=task?b.text.slice(task.length):b.text,html=renderMarkdown(source);
+  const wrapper=document.createElement('div');wrapper.innerHTML=html;wrapper.querySelectorAll('.bracket').forEach(node=>node.remove());
+  const prefix=task?`${task.state} `:'';
+  const plain=withMarkdown?b.text:prefix+(wrapper.innerText||wrapper.textContent||'');
+  const rich=`<div>${prefix}${html}</div>`;
+  try{
+   await navigator.clipboard.write([new ClipboardItem({'text/plain':new Blob([plain],{type:'text/plain'}),'text/html':new Blob([rich],{type:'text/html'})})]);
+  }catch{
+   const textarea=document.createElement('textarea');textarea.value=plain;textarea.style.cssText='position:fixed;left:-10000px;top:0';document.body.append(textarea);textarea.select();
+   const listener=e=>{if(!e.clipboardData)return;e.preventDefault();e.clipboardData.setData('text/plain',plain);e.clipboardData.setData('text/html',rich);};document.addEventListener('copy',listener,{capture:true,once:true});document.execCommand('copy');textarea.remove();
+  }
+  menu.hidePopover();
+ };
+ for(const [label,withMarkdown] of [['Copy with Markdown',true],['Copy without Markdown',false]]){const item=document.createElement('button');item.type='button';item.setAttribute('role','menuitem');item.textContent=label;item.onclick=()=>copyBlock(withMarkdown);menu.append(item);}
  const reference=document.createElement('button');reference.type='button';reference.setAttribute('role','menuitem');reference.textContent='Copy block reference';reference.onclick=()=>{menu.hidePopover();selection.copyReference(row);};menu.append(reference);
  const action=document.createElement('button');action.type='button';action.setAttribute('role','menuitem');action.textContent=b.treeDiagram?'Return to outline':'Generate tiling tree';action.onclick=()=>{menu.hidePopover();finishEditor();checkpoint();if(b.treeDiagram)delete b.treeDiagram;else b.treeDiagram=true;app.classList.remove('writer-has-focus','writer-typing');app.querySelectorAll('.writer-current').forEach(node=>node.classList.remove('writer-current'));save();render();};menu.append(action);
  const events=new AbortController();menu.addEventListener('toggle',()=>{if(!menu.matches(':popover-open')){events.abort();menu.remove();}});

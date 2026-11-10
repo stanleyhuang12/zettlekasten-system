@@ -59,6 +59,7 @@ main{flex:1;min-width:0;display:flex;flex-direction:column}.topbar{height:45px;f
 .block-text pre[data-language]:before,.reference-text pre[data-language]:before{content:attr(data-language);display:block;font:600 10px/1.4 ui-monospace,monospace;color:#718096;margin-bottom:8px;user-select:none;letter-spacing:.04em}
 .block-text pre code,.reference-text pre code{padding:0;background:none;font-size:13px;border-radius:0}
 :is(.block-text,.reference-text) pre .hljs-comment{color:#6a7888;font-style:italic}
+.note-image{display:block;max-width:min(100%,720px);max-height:70vh;height:auto;margin:10px 0;border-radius:6px;object-fit:contain}
 :is(.block-text,.reference-text) pre :is(.hljs-keyword,.hljs-selector-tag,.hljs-literal){color:#a626a4}
 :is(.block-text,.reference-text) pre :is(.hljs-string,.hljs-regexp,.hljs-addition){color:#27723b}
 :is(.block-text,.reference-text) pre :is(.hljs-number,.hljs-built_in,.hljs-type,.hljs-attr){color:#a15316}

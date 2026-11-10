@@ -6,6 +6,13 @@ import {taskMarker,cycleTask} from './markdown.js';
 let active=null;
 export function activeEditor(){return active;}
 export function finishEditor(){active?.finish(false);}
+async function savePastedImage(file){
+ const response=await fetch('/api/images',{method:'POST',headers:{'Content-Type':file.type,'X-Athens-Image':'1'},body:file});
+ if(!response.ok)throw Error('Image could not be saved.');
+ return (await response.json()).url;
+}
+function pastedImages(event){return [...(event.clipboardData?.files||[])].filter(file=>['image/png','image/jpeg','image/gif','image/webp'].includes(file.type));}
+function markdownImage(url,file){const alt=(file.name||'Pasted image').replace(/[\\\[\]]/g,' ').trim()||'Pasted image';return `![${alt}](${url})`;}
 
 function mergeBlockIntoPrevious(blocks,index,previous){
  const current=blocks[index],delta=previous.depth-current.depth;
@@ -29,7 +36,7 @@ export function mountEditor(el,p,b,api,caret) {
   const commit=()=>{api.checkpoint(false);b.text=input.value;resize();api.save();};
   const session={el,editor:{get state(){return {selection:{from:input.selectionStart,to:input.selectionEnd,empty:input.selectionStart===input.selectionEnd},doc:{content:{size:input.value.length}}};},view:{composing:false},commands:{setTextSelection(selection){input.setSelectionRange(selection.from,selection.to);}}},pendingLink(){if(document.activeElement!==input)return null;for(const match of input.value.matchAll(/\[\[([^\]\n]+)\]\]/g)){const start=match.index;if(input.selectionStart>=start+2&&input.selectionStart<start+match[0].length)return {blockId:b.id,index:start,title:match[1]};}return null;},finish(display=false){if(active===session)active=null;paperSearch.stop();input.onblur=null;close();b.text=input.value;api.finishTyping();api.save();input.blur();if(display&&el.isConnected)api.display(el,b);}};
   active=session;
-  function choose(index){const item=items[index];if(!item)return;api.checkpoint();const inserted=insertCompletion(input.value,context,item.value);input.value=inserted.text;b.text=inserted.text;if(item.paper){const paper=api.ensure(item.label);if(item.pdfURL)paper.article={...paper.article,pdfURL:item.pdfURL};}if(item.title)api.ensure(item.title);if(item.url)window.open(item.url,'_blank','noopener,noreferrer');input.setSelectionRange(inserted.caret,inserted.caret);resize();api.save();close();dismissed=true;input.focus();}
+  function choose(index){const item=items[index];if(!item)return;api.checkpoint();if(item.action==='image'){close();dismissed=true;const picker=document.createElement('input');picker.type='file';picker.accept='image/png,image/jpeg,image/gif,image/webp';picker.onchange=async()=>{const file=picker.files?.[0];if(!file)return;try{const url=await savePastedImage(file);if(!input.isConnected)return;const ref=markdownImage(url,file),text=input.value.slice(0,context.start)+ref+input.value.slice(context.end);input.value=text;b.text=text;const caret=context.start+ref.length;input.setSelectionRange(caret,caret);resize();api.save();input.focus();}catch(error){console.error(error);}};picker.click();return;}const inserted=insertCompletion(input.value,context,item.value);input.value=inserted.text;b.text=inserted.text;if(item.paper){const paper=api.ensure(item.label);if(item.pdfURL)paper.article={...paper.article,pdfURL:item.pdfURL};}if(item.title)api.ensure(item.title);if(item.url)window.open(item.url,'_blank','noopener,noreferrer');input.setSelectionRange(inserted.caret,inserted.caret);resize();api.save();close();dismissed=true;input.focus();}
   function suggest(){
     if(input.selectionStart!==input.selectionEnd){close();return;}
     context=completionContext(input.value,input.selectionStart);
@@ -48,6 +55,7 @@ export function mountEditor(el,p,b,api,caret) {
   }
   function redraw(id=b.id,position=input.selectionStart){input.onblur=null;close();api.save();api.render();api.focus(id,p.id,position);}
   input.oninput=()=>{dismissed=false;commit();suggest();};
+  input.onpaste=async e=>{const files=pastedImages(e);if(!files.length)return;e.preventDefault();api.checkpoint();const at=input.selectionStart,to=input.selectionEnd;try{const refs=await Promise.all(files.map(async file=>markdownImage(await savePastedImage(file),file)));if(!input.isConnected)return;input.setRangeText(refs.join('\n'),at,to,'end');b.text=input.value;api.save();resize();dismissed=false;suggest();}catch(error){console.error(error);}};
   input.onclick=()=>{dismissed=false;suggest();};
   input.onblur=()=>{if(active===session)active=null;close();api.finishTyping();b.text=input.value;api.save();api.display(el,b);};
   input.onkeydown=e=>{
@@ -57,6 +65,18 @@ export function mountEditor(el,p,b,api,caret) {
       e.preventDefault();e.stopPropagation();if(e.key==='Escape'){close();dismissed=true;return;}
       if(e.key==='Enter'||e.key==='Tab'){choose(selected);return;}
       selected=(selected+(e.key==='ArrowDown'?1:-1)+items.length)%items.length;suggest();return;
+    }
+    if((e.metaKey||e.ctrlKey)&&!e.altKey){
+      const key=e.key.toLowerCase(),format=key==='b'?['**','**']:key==='i'?['*','*']:key==='e'?['`','`']:key==='x'&&e.shiftKey?['~~','~~']:null;
+      if(format){
+        e.preventDefault();e.stopPropagation();api.checkpoint();
+        const [left,right]=format,value=input.value,selectedText=value.slice(start,end);
+        if(start===end){input.setRangeText(left+right,start,end,'end');input.setSelectionRange(start+left.length,start+left.length);}
+        else if(start>=left.length&&value.slice(start-left.length,start)===left&&value.slice(end,end+right.length)===right){
+          input.setRangeText(selectedText,start,end,'select');input.setRangeText('',end,end+right.length,'end');input.setRangeText('',start-left.length,start,'start');input.setSelectionRange(start-left.length,start-left.length+selectedText.length);
+        }else{input.setRangeText(left+selectedText+right,start,end,'select');input.setSelectionRange(start+left.length,end+left.length);}
+        b.text=input.value;api.save();resize();dismissed=false;suggest();return;
+      }
     }
     if((e.metaKey||e.ctrlKey)&&e.key==='Enter'){e.preventDefault();api.checkpoint();input.value=/^\{\{\[\[(TODO|DONE)\]\]\}\} /.test(input.value)?input.value.replace(/^\{\{\[\[(TODO|DONE)\]\]\}\} /,(_,state)=>state==='TODO'?'{{[[DONE]]}} ':''):'{{[[TODO]]}} '+input.value;b.text=input.value;redraw(b.id,input.value.length);return;}
     if(e.altKey&&e.shiftKey&&['ArrowUp','ArrowDown'].includes(e.key)){e.preventDefault();api.checkpoint();moveSubtree(p.blocks,i,e.key==='ArrowUp'?-1:1);redraw();return;}
@@ -117,7 +137,12 @@ function mountWriterEditor(el,p,b,api,caret){
  const closeSuggestions=()=>{popup?.remove();popup=null;};
  function chooseLink(index){
   const item=items[index];if(!item||!linkContext)return;
-  const {from,to}=linkContext;closeSuggestions();linkContext=null;api.checkpoint();
+  const {from,to,kind}=linkContext;closeSuggestions();linkContext=null;api.checkpoint();
+  if(item.action==='image'){
+   const picker=document.createElement('input');picker.type='file';picker.accept='image/png,image/jpeg,image/gif,image/webp';
+   picker.onchange=async()=>{const file=picker.files?.[0];if(!file)return;try{const src=await savePastedImage(file);if(editor.isDestroyed)return;editor.chain().focus().insertContentAt({from,to},[{type:'image',attrs:{src,alt:(file.name||'Pasted image').replace(/[\[\]]/g,' ').trim()}}]).run();}catch(error){console.error(error);}};picker.click();return;
+  }
+  if(kind==='command'){editor.chain().focus().insertContentAt({from,to},item.value).run();return;}
   if(item.title)api.ensure(item.title);
   editor.chain().focus().insertContentAt({from,to},{type:'wikiText',attrs:{raw:item.value}}).run();
  }
@@ -125,10 +150,10 @@ function mountWriterEditor(el,p,b,api,caret){
   closeSuggestions();linkContext=null;
   const {selection}=editor.state;if(!selection.empty||editor.isActive('codeBlock')||editor.isActive('code'))return;
   const before=selection.$from.parent.textBetween(0,selection.$from.parentOffset,'\n','\ufffc');
-  const context=completionContext(before,before.length);if(context?.kind!=='page')return;
-  linkContext={from:selection.from-before.length+context.start,to:selection.from};
+  const context=completionContext(before,before.length);if(context?.kind!=='page'&&context?.kind!=='command')return;
+  linkContext={from:selection.from-before.length+context.start,to:selection.from,kind:context.kind};
   items=completionItems(context,api.pages());selected=Math.max(0,Math.min(selected,items.length-1));if(!items.length)return;
-  popup=document.createElement('div');popup.className='completion writer-completion';popup.setAttribute('role','listbox');popup.setAttribute('aria-label','Link a page');
+  popup=document.createElement('div');popup.className='completion writer-completion';popup.setAttribute('role','listbox');popup.setAttribute('aria-label',context.kind==='command'?'Commands':'Link a page');
   items.forEach((item,i)=>{const option=document.createElement('button');option.type='button';option.setAttribute('role','option');option.setAttribute('aria-selected',String(i===selected));option.classList.toggle('selected',i===selected);option.textContent=item.label;option.onmousedown=e=>e.preventDefault();option.onclick=e=>{e.stopPropagation();chooseLink(i);};popup.append(option);});
   document.body.append(popup);const bounds=editor.view.coordsAtPos(selection.from);
   popup.style.left=Math.max(12,Math.min(bounds.left,innerWidth-popup.offsetWidth-12))+'px';popup.style.top=Math.max(8,Math.min(bounds.bottom+6,innerHeight-popup.offsetHeight-8))+'px';
@@ -137,7 +162,14 @@ function mountWriterEditor(el,p,b,api,caret){
  const redraw=(id,position)=>{api.render();api.focus(id,p.id,position);};
  const editor=new Editor({element:host,extensions:extensions({writer:true}),content,contentType:'markdown',
   editorProps:{attributes:{'data-rich-editor':'','aria-label':'Write paragraph',role:'textbox','aria-multiline':'true'},handleScrollToSelection:()=>true,
-   handleDOMEvents:{mousedown(view,event){
+   handleDOMEvents:{paste(view,event){
+    const files=pastedImages(event);if(!files.length)return false;
+    event.preventDefault();const {from,to}=view.state.selection;api.checkpoint();
+    void Promise.all(files.map(async file=>({src:await savePastedImage(file),alt:(file.name||'Pasted image').replace(/[\[\]]/g,' ').trim()}))).then(images=>{
+     if(editor.isDestroyed)return;
+     editor.chain().focus().insertContentAt({from,to},images.map(image=>({type:'image',attrs:{src:image.src,alt:image.alt}}))).run();
+    }).catch(error=>console.error(error));return true;
+   },mousedown(view,event){
     const link=event.target.closest('a[href]');if(!link||event.button!==0)return false;
     event.preventDefault();event.stopPropagation();
     const raw=link.dataset.wiki,title=link.dataset.link,href=link.getAttribute('href');
