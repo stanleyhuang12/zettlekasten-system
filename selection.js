@@ -10,13 +10,7 @@ export function selectedSubtrees(blocks, selected) {
   return ids;
 }
 export function removeSelected(blocks, selected) {
-  const kept=[],removedAncestors=[];
-  for(const b of blocks){
-    while(removedAncestors.length&&removedAncestors.at(-1)>=b.depth)removedAncestors.pop();
-    if(selected.has(b.id)){removedAncestors.push(b.depth);continue;}
-    kept.push(removedAncestors.length?{...b,depth:Math.max(0,b.depth-removedAncestors.length)}:b);
-  }
-  return kept;
+  return blocks.filter(b=>!selected.has(b.id));
 }
 
 export function mountSelection(app,api) {
@@ -59,8 +53,7 @@ export function mountSelection(app,api) {
     anchor=first;endpoint=last;
     const visible=rows(),a=visible.indexOf(first),b=visible.indexOf(last);
     selected=new Set(visible.slice(Math.min(a,b),Math.max(a,b)+1).map(row=>row.dataset.block));
-    const all=selectedSubtrees(page().blocks,selected);
-    visible.forEach(row=>row.classList.toggle('block-selected',all.has(row.dataset.block)));
+    visible.forEach(row=>row.classList.toggle('block-selected',selected.has(row.dataset.block)));
     window.getSelection()?.removeAllRanges();
   }
   function remove(){
@@ -154,7 +147,7 @@ export function mountSelection(app,api) {
   },true);
   function copy(e,cut=false){
     if(!selected.size||!scope?.contains(document.activeElement)||!e.clipboardData)return;
-    const ids=selectedSubtrees(page().blocks,selected),blocks=page().blocks.filter(b=>ids.has(b.id));
+    const ids=cut?selected:selectedSubtrees(page().blocks,selected),blocks=page().blocks.filter(b=>ids.has(b.id));
     writeClipboard(e.clipboardData,blocks,outlineHTML(blocks,api.format));
     e.preventDefault();if(cut)remove();
   }
@@ -167,12 +160,12 @@ export function mountSelection(app,api) {
     if(!ref&&lastCopiedReference){const plain=e.clipboardData.getData('text/plain');if(plain===lastCopiedReference.text)ref=lastCopiedReference;}
     if(ref?.pageId&&ref?.blockId&&api.blockReference?.(ref.pageId,ref.blockId)){
       e.preventDefault();const p=api.page(row.dataset.page),pane=!!row.closest('.right-panel');if(!p)return;
-      const ids=selected.size?selectedSubtrees(p.blocks,selected):new Set();
+      const ids=selected;
       const selectedFirst=selected.size?p.blocks.findIndex(b=>selected.has(b.id)):-1;
       const at=selectedFirst>=0?selectedFirst:p.blocks.findIndex(b=>b.id===row.dataset.block)+1;
       const depth=selectedFirst>=0?p.blocks[selectedFirst].depth:(p.blocks.find(b=>b.id===row.dataset.block)?.depth||0);
       if(p.id===ref.pageId&&ids.has(ref.blockId))return;
-      api.checkpoint();p.blocks=p.blocks.filter(b=>!ids.has(b.id));
+      api.checkpoint();p.blocks=removeSelected(p.blocks,ids);
       const inserted={...api.emptyBlock(),depth,blockRef:{pageId:ref.pageId,blockId:ref.blockId}};
       p.blocks.splice(Math.max(0,at),0,inserted);clear();api.save();api.render();api.focus(inserted.id,p.id,pane);return;
     }
@@ -180,10 +173,10 @@ export function mountSelection(app,api) {
     const {blocks}=readClipboard(e.clipboardData);if(!blocks.length)return;
     e.preventDefault();
     const p=api.page(row.dataset.page),pane=!!row.closest('.right-panel');
-    const ids=selected.size?selectedSubtrees(p.blocks,selected):new Set();
+    const ids=selected;
     let at=selected.size?p.blocks.findIndex(b=>ids.has(b.id)):p.blocks.findIndex(b=>b.id===row.dataset.block)+1;
     const depth=p.blocks[Math.min(at,p.blocks.length-1)]?.depth||0;
-    api.checkpoint();p.blocks=p.blocks.filter(b=>!ids.has(b.id));
+    api.checkpoint();p.blocks=removeSelected(p.blocks,ids);
     const inserted=blocks.map(b=>({...api.emptyBlock(),text:b.text,depth:Math.min(99,depth+b.depth)}));
     p.blocks.splice(at,0,...inserted);clear();api.save();api.render();api.focus(inserted.at(-1).id,p.id,pane);
   });

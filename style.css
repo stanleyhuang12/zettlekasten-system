@@ -392,3 +392,26 @@ main{flex:1;min-width:0;display:flex;flex-direction:column}.topbar{height:45px;f
 #app.focus-mode .tree-diagram-scroll{max-height:min(62vh,680px)}
 .block-reference-origin{flex:none;align-self:center;padding:0 4px!important;color:#8b9aa4;font-size:11px}.block-reference-origin:hover{color:#28799c;background:#edf5f8}.block-reference .block-text{border-left:2px solid #b8d5e2;padding-left:8px}.block-reference-highlight{animation:block-reference-pulse .9s ease-out}@keyframes block-reference-pulse{0%,35%{background:#fff1bd}100%{background:transparent}}.block-reference-toolbar{position:fixed;z-index:40;padding:6px 10px;border:1px solid #c8d6df;border-radius:5px;background:#fff;color:#426579;font-size:12px;box-shadow:0 3px 12px #26374625;white-space:nowrap}.block-reference-toolbar:hover{background:#f1f7fa;color:#24566f}
 @media(max-width:700px){.tree-diagram-toolbar{gap:5px}.tree-diagram-toolbar button{padding:5px 6px;font-size:10px}.tree-diagram-scroll{max-height:50vh}}
+
+/* Connected calendars */
+.cal-connection{display:flex;gap:6px}
+.cal-connection button{padding:7px 10px;border:1px solid #dadce0;border-radius:4px;color:#3c4043;background:#fff;font-size:12px}
+.cal-connection button:hover{background:#f1f3f4}
+.cal-connect{font-size:13px;line-height:1.55;color:#455966}
+.cal-connect p{margin:10px 0}
+.cal-connect a,.cal-connect summary{color:#1967d2;cursor:pointer}
+.cal-connect a{text-decoration:none;font-weight:500}
+.cal-connect a:hover{text-decoration:underline}
+.cal-connect details{border-top:1px solid #e2e7eb;margin-top:18px;padding-top:12px;font-size:12px}
+.cal-connect .cal-permission{font-size:12px;background:#f4f7fa;padding:12px;border-radius:5px;margin-top:18px}
+.cal-connect .cal-feedback{color:#536c7c;font-size:12px}
+.cal-connect .cal-form-actions button{font-size:13px}
+.cal-connect [hidden]{display:none}
+.cal-grid-body,.cal-grid-body .cal-hours,.cal-grid-body .cal-day-column{height:var(--cal-height,672px)}
+.cal-grid[data-mac] .cal-day-head{height:auto;min-height:48px;min-width:0;justify-content:flex-start;padding:4px 0}
+.cal-remote{background:#e2e8fb;border-left-color:#737bc7;color:#3d4788;cursor:pointer;text-align:left;touch-action:auto}
+.cal-remote:hover{background:#d6def8}
+.cal-allday{font-size:10px;padding:3px 4px;margin:2px;width:calc(100% - 4px);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;border-radius:3px}
+.cal-allday strong{font-size:10px;color:inherit}
+.cal-connect h2{overflow-wrap:anywhere}
+@media(max-width:1050px){.cal-toolbar{flex-wrap:wrap}.cal-connection button{padding:6px}}

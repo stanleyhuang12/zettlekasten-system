@@ -88,6 +88,21 @@ The command verifies note checksums and creates a standard Athens JSON backup wi
 
 Drag either sidebar's inner edge to resize it. Widths are remembered in this browser. Double-click the edge (or press Home while it is focused) to reset its width. A focused edge supports Left/Right arrows, with Shift for larger steps. Escape cancels an active drag. Resizing is disabled in the compact mobile layout.
 
+## Google Calendar
+
+On macOS 14 or later, select **Calendar → Connect Google Calendar**. This route uses your Mac’s Google sign-in and requires no Google Cloud project.
+
+1. If Google is already in Apple Calendar, skip to step 2. Otherwise choose **Open Internet Accounts → Add Account → Google** and sign in. Enable **Calendars**. You can leave other services off.
+2. In Athens, click **Show calendars**. macOS requires **Full Access** to read events. The Athens Calendar helper only lists calendars and reads titles, dates and times from the one you choose.
+3. Select your Google calendar and click **Connect calendar**. Athens remembers the calendar identifier in this browser. Opening Calendar, changing weeks or clicking **Refresh** reads the visible week from the Mac. Google events are read-only here. Use Google Calendar to edit them. Creating or moving an Athens event stays local.
+4. Use **Mac calendar → Disconnect** to forget this selection. To remove the operating system permission as well, open **System Settings → Privacy & Security → Calendars**.
+
+The first request builds a local Swift helper with Xcode Command Line Tools in `~/Library/Caches/local.athens.calendar`. No Google password or token is passed to Athens. The helper uses a private temporary file for each response. The server removes it after reading the result. Mac events stay out of browser storage and note backups.
+
+Direct Google API access remains available under **Advanced** or on other platforms. Enable the Google Calendar API and the `calendar.events` scope for a Google web OAuth client with your Athens JavaScript origin. Set `ATHENS_GOOGLE_CLIENT_ID` on the server or use the public ID saved in this browser. This option imports primary calendar events into browser storage and allows event changes and invitations during the session. Connecting and refreshing do not upload existing local events.
+
+Run `node --test calendar.test.js` and `node scripts/check-calendar.mjs` to check the API and the browser flow with simulated events.
+
 ## Google Drive import
 
 Open **Google Drive** at the bottom of the sidebar. Athens uses its own Google OAuth client, separate from the Google connection in this chat.

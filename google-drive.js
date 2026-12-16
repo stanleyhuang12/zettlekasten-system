@@ -59,7 +59,7 @@ export function createDriveClient(fetcher=fetch){
   };
 }
 let scriptPromise;
-function loadGoogle(){
+export function loadGoogle(){
   if(globalThis.google?.accounts?.oauth2)return Promise.resolve();
   if(!scriptPromise)scriptPromise=new Promise((resolve,reject)=>{
     const script=document.createElement('script');script.src='https://accounts.google.com/gsi/client';script.async=true;

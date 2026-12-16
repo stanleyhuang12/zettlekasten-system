@@ -14,12 +14,6 @@ async function savePastedImage(file){
 function pastedImages(event){return [...(event.clipboardData?.files||[])].filter(file=>['image/png','image/jpeg','image/gif','image/webp'].includes(file.type));}
 function markdownImage(url,file){const alt=(file.name||'Pasted image').replace(/[\\\[\]]/g,' ').trim()||'Pasted image';return `![${alt}](${url})`;}
 
-function mergeBlockIntoPrevious(blocks,index,previous){
- const current=blocks[index],delta=previous.depth-current.depth;
- for(let i=index+1;i<blocks.length&&blocks[i].depth>current.depth;i++)blocks[i].depth=Math.max(0,blocks[i].depth+delta);
- blocks.splice(index,1);
-}
-
 export function mountEditor(el,p,b,api,caret) {
   if(el.closest('#app.focus-mode'))return mountWriterEditor(el,p,b,api,caret);
   if(active?.el!==el)finishEditor();
@@ -92,8 +86,15 @@ export function mountEditor(el,p,b,api,caret) {
     }
     if(e.key==='Tab'){e.preventDefault();api.checkpoint();indent(p.blocks,i,e.shiftKey?-1:1);redraw();const focused=document.activeElement;if(focused?.tagName==='TEXTAREA')focused.setSelectionRange(start,end);return;}
     if(e.key==='Backspace'&&collapsed&&start===0){
-      if(b.depth>0){e.preventDefault();api.checkpoint();indent(p.blocks,i,-1);redraw();return;}
-      if(i>0){e.preventDefault();api.checkpoint();const previous=p.blocks[i-1],position=previous.text.length;previous.text+=b.text;mergeBlockIntoPrevious(p.blocks,i,previous);api.expand(previous.id);redraw(previous.id,position);return;}
+      // Backspace only affects this line. Shift+Tab moves the whole subtree.
+      if(b.depth>0&&input.value){e.preventDefault();api.checkpoint();b.depth--;redraw();return;}
+      if(i>0){
+        e.preventDefault();api.checkpoint();
+        const previous=p.blocks[i-1],position=previous.text.length;
+        previous.text+=b.text;
+        p.blocks.splice(i,1);
+        api.expand(previous.id);redraw(previous.id,position);return;
+      }
     }
     if(['ArrowUp','ArrowDown'].includes(e.key)&&!e.shiftKey&&!e.altKey&&!e.metaKey&&!e.ctrlKey&&collapsed&&((e.key==='ArrowUp'&&start===0)||(e.key==='ArrowDown'&&end===input.value.length))){
       const rows=[...el.closest('.blocks').querySelectorAll('[data-edit]')],at=rows.indexOf(el),target=rows[at+(e.key==='ArrowUp'?-1:1)];if(target){e.preventDefault();input.blur();api.focus(target.dataset.edit,p.id,e.key==='ArrowUp'?Infinity:0);}return;
@@ -218,7 +219,7 @@ function mountWriterEditor(el,p,b,api,caret){
     // a trailing hard break on the previous block. That break makes the blank
     // line appear to come back after the editor redraws.
     if(b.text.trim())previous.text+='\n'+b.text;
-    mergeBlockIntoPrevious(p.blocks,i,previous);api.expand(previous.id);api.save();redraw(previous.id,Infinity);return true;
+    p.blocks.splice(i,1);api.expand(previous.id);api.save();redraw(previous.id,Infinity);return true;
    }
    return false;
   }},
