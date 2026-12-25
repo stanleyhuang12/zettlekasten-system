@@ -25,3 +25,23 @@ test('arXiv links, IDs and DOI metadata bypass fuzzy title lookup',async()=>{
  assert.equal(articlePDF({doi:'10.48550/arXiv.2609.25518'}),'https://arxiv.org/pdf/2609.25518');
  assert.deepEqual(await resolveArticle('arXiv:2609.25518',{fetcher:()=>{throw Error('unnecessary lookup');}}),{pdfURL:'https://arxiv.org/pdf/2609.25518'});
 });
+test('exact preprint opens while Crossref is pending and cancels the slower request',async()=>{
+ let slow;
+ const result=await resolveArticle('Open paper',{fetcher:async(url,{signal})=>{
+  if(url.includes('crossref.org')){
+   slow=signal;
+   return new Promise((_,reject)=>signal.addEventListener('abort',()=>reject(signal.reason)));
+  }
+  return {ok:true,json:async()=>({message:{items:[{title:['Open paper'],pdfURL:'https://arxiv.org/pdf/2301.12345'}]}})};
+ }});
+ assert.equal(result.pdfURL,'https://arxiv.org/pdf/2301.12345');
+ assert.ok(slow.aborted);
+});
+test('empty metadata checks each source only once and known DOI links skip lookup',async()=>{
+ const calls=[];
+ const fetcher=async url=>{calls.push(url);return {ok:true,json:async()=>({message:{items:[]}})};};
+ await assert.rejects(resolveArticle('Missing paper',{fetcher}),/No exact/);
+ assert.equal(calls.length,2);assert.equal(new Set(calls).size,2);
+ assert.equal((await resolveArticle('https://doi.org/10.18653/v1/2024.blackboxnlp-1.30',{fetcher})).pdfURL,'https://aclanthology.org/2024.blackboxnlp-1.30.pdf');
+ assert.equal(calls.length,2);
+});
